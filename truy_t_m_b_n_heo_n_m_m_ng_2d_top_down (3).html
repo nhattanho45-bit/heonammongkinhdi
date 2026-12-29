@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Truy Tìm Bí Ẩn: Heo Năm Móng</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #070a0f; font-family: 'Inter', sans-serif; color: #f1f5f9; }
+    #gameCanvas { display: block; width: 100%; height: 100%; }
+    #minimap { display: block; width: 120px; height: 84px; }
+    .scare-flash { animation: scarePulse 0.14s infinite alternate; }
+    @keyframes scarePulse {
+      from { filter: contrast(1.5) brightness(1.1); transform: scale(1.03) translate(-3px, 2px); }
+      to { filter: contrast(2.0) brightness(0.85) hue-rotate(-15deg); transform: scale(1.08) translate(3px, -2px); }
+    }
+    .btn-game {
+      background: linear-gradient(180deg, rgba(30,41,59,0.92), rgba(15,23,42,0.95));
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    .btn-game:active { transform: scale(0.94); }
+
+    /* Tối ưu cho điện thoại màn hình ngang (Landscape) */
+    @media (max-height: 500px) and (orientation: landscape) {
+      #hud-top {
+        padding-top: 6px;
+        padding-bottom: 6px;
+        padding-left: max(12px, env(safe-area-inset-left));
+        padding-right: max(12px, env(safe-area-inset-right));
+      }
+      #hud-controls {
+        padding: 10px max(18px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+      }
+      #minimap {
+        top: 46px;
+        left: max(10px, env(safe-area-inset-left));
+        width: 100px;
+        height: 70px;
+      }
+      #joy-base { width: 88px !important; height: 88px !important; }
+      #joy-knob { width: 38px !important; height: 38px !important; }
+      #btn-flashlight { width: 42px !important; height: 42px !important; font-size: 16px !important; }
+      #btn-dash { width: 48px !important; height: 48px !important; font-size: 10px !important; }
+      #btn-sprint { width: 48px !important; height: 48px !important; font-size: 10px !important; }
+      #btn-interact { width: 54px !important; height: 54px !important; font-size: 11px !important; }
+      #screen-menu h1 { font-size: 1.9rem !important; margin-bottom: 0.25rem !important; }
+      #screen-menu .text-xl { font-size: 1.15rem !important; margin-bottom: 1rem !important; }
+      #screen-menu p { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Game Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Minimap (Thu nhỏ, chỉ hiện Heo khi ở gần) -->
+  <canvas id="minimap" width="120" height="84"
+    class="fixed top-14 left-3 z-20 hidden rounded-xl border border-white/20 bg-slate-950/75 shadow-xl pointer-events-none"></canvas>
+
+  <!-- Toast Message -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-2xl bg-slate-950/90 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-semibold shadow-2xl text-center max-w-[90vw]"></div>
+
+  <!-- Red Damage Flash -->
+  <div id="damage-flash" class="fixed inset-0 z-30 pointer-events-none bg-red-600/0 transition-opacity duration-200"></div>
+
+  <!-- Jump Scare Overlay -->
+  <div id="scare-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/95 pointer-events-none">
+    <div id="scare-graphic" class="flex flex-col items-center justify-center scare-flash">
+      <svg viewBox="0 0 260 320" class="w-64 h-80 sm:w-80 sm:h-96 drop-shadow-[0_0_45px_rgba(220,38,38,0.85)]">
+        <ellipse cx="130" cy="145" rx="95" ry="125" fill="#09090b" />
+        <ellipse cx="130" cy="150" rx="68" ry="88" fill="#cbd5e1" opacity="0.92" />
+        <path d="M55 95 C40 165, 38 245, 52 310 L75 310 C68 235, 72 160, 82 105 Z" fill="#020617" />
+        <path d="M205 95 C220 165, 222 245, 208 310 L185 310 C192 235, 188 160, 178 105 Z" fill="#020617" />
+        <path d="M80 45 C100 110, 108 140, 114 95 C124 148, 134 140, 142 90 C152 145, 166 130, 182 50 Z" fill="#020617" />
+        <ellipse cx="102" cy="142" rx="18" ry="22" fill="#020617" />
+        <ellipse cx="158" cy="142" rx="18" ry="22" fill="#020617" />
+        <circle cx="102" cy="144" r="5" fill="#ef4444" />
+        <circle cx="158" cy="144" r="5" fill="#ef4444" />
+        <path d="M98 162 L96 205 M106 162 L109 194 M154 162 L152 212 M162 162 L166 196" stroke="#991b1b" stroke-width="4" stroke-linecap="round" />
+        <ellipse cx="130" cy="212" rx="22" ry="30" fill="#020617" />
+        <path d="M114 196 L118 205 M124 192 L127 203 M134 192 L136 203 M144 196 L142 205" stroke="#e2e8f0" stroke-width="2.5" />
+      </svg>
+    </div>
+  </div>
+
+  <!-- HUD Top -->
+  <div id="hud-top" class="fixed top-0 left-0 right-0 z-20 hidden items-center justify-between px-3 py-2 bg-gradient-to-b from-black/80 to-transparent pointer-events-none">
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div id="hud-hearts" class="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950/75 border border-white/10 text-base">❤️❤️❤️</div>
+      <div id="hud-quest" class="hidden sm:block px-3 py-1 rounded-xl bg-slate-950/75 border border-amber-400/25 text-amber-200 text-xs font-semibold">Chương 1: Hỏi Bà Sáu & tìm chìa khóa</div>
+    </div>
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button id="btn-next-chapter" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold text-emerald-300">🗺️ Ch.1</button>
+      <button id="btn-minimap" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold">🧭</button>
+      <button id="btn-rotate-90" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold">↻ <span id="hud-angle">0°</span></button>
+      <button id="btn-inventory" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold">🎒</button>
+      <button id="btn-diary" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold">📓</button>
+      <button id="btn-pause" class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold">⏸</button>
+    </div>
+  </div>
+
+  <!-- HUD Controls (Mobile & Touch) -->
+  <div id="hud-controls" class="fixed inset-x-0 bottom-0 z-20 hidden items-end justify-between p-4 pointer-events-none">
+    <!-- Virtual Joystick -->
+    <div id="joy-base" class="relative w-28 h-28 rounded-full bg-slate-950/55 border border-white/20 backdrop-blur-sm pointer-events-auto">
+      <div id="joy-knob" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-amber-400/80 border-2 border-white/60 shadow-lg"></div>
+    </div>
+    <!-- Action Buttons -->
+    <div class="flex items-end gap-2.5 pointer-events-auto">
+      <button id="btn-flashlight" class="btn-game w-12 h-12 rounded-full text-lg flex items-center justify-center">🔦</button>
+      <button id="btn-dash" class="btn-game w-14 h-14 rounded-full text-[11px] font-extrabold border-red-400/60 bg-red-600/35 text-red-200 flex flex-col items-center justify-center leading-tight">
+        <span>⚡</span><span id="dash-label">VỌT</span>
+      </button>
+      <button id="btn-sprint" class="btn-game w-14 h-14 rounded-full text-xs font-extrabold text-amber-300 flex items-center justify-center">CHẠY</button>
+      <button id="btn-interact" class="btn-game w-16 h-16 rounded-full text-xs font-extrabold bg-amber-500/30 border-amber-400/50 text-amber-100 flex items-center justify-center">DÙNG</button>
+    </div>
+  </div>
+
+  <!-- Main Menu -->
+  <div id="screen-menu" class="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[radial-gradient(circle_at_50%_25%,#1e293b_0%,#05070b_70%)] p-6 text-center">
+    <div class="text-xs uppercase tracking-[0.35em] text-red-400 font-bold mb-2">Kinh Dị 2D Từ Trên Xuống • Sóc Trăng</div>
+    <h1 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight drop-shadow-[0_4px_24px_rgba(220,38,38,0.5)] mb-2">TRUY TÌM BÍ ẨN</h1>
+    <div class="text-xl sm:text-2xl font-extrabold text-amber-400 tracking-widest mb-8">HEO NĂM MÓNG</div>
+    <div class="flex flex-col gap-3 w-full max-w-xs">
+      <button id="btn-start" class="py-3.5 rounded-2xl bg-red-600 hover:bg-red-500 font-extrabold text-white shadow-lg shadow-red-900/40 active:scale-95 transition">BẮT ĐẦU CHƯƠNG 1</button>
+      <button id="btn-continue" class="hidden py-3 rounded-2xl bg-amber-600 hover:bg-amber-500 font-bold text-white shadow-lg active:scale-95 transition">TIẾP TỤC</button>
+      <button id="btn-open-settings" class="py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-white/10 font-bold text-slate-200 active:scale-95 transition">CÀI ĐẶT</button>
+    </div>
+    <p class="mt-6 text-xs text-slate-400 max-w-xs">Hỗ trợ Joystick cảm ứng, click chuột di chuyển, WASD, E (tương tác), F (đèn pin), Q/R (xoay 90°), M (bản đồ).</p>
+  </div>
+
+  <!-- Intro Cutscene -->
+  <div id="screen-intro" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-black p-6 text-center">
+    <div class="max-w-lg w-full">
+      <div class="text-xs uppercase tracking-[0.3em] text-amber-400/80 font-semibold mb-4">Lời dẫn truyện</div>
+      <p id="intro-text" class="min-h-[120px] text-base sm:text-xl text-slate-200 leading-relaxed font-medium"></p>
+      <div class="mt-8 flex items-center justify-center gap-3">
+        <button id="btn-intro-skip" class="px-5 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">BỎ QUA</button>
+        <button id="btn-intro-next" class="px-6 py-2.5 rounded-2xl bg-red-600 hover:bg-red-500 text-xs sm:text-sm font-extrabold text-white">TIẾP TỤC →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chapter Ending Screen -->
+  <div id="screen-chapter-end" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-[radial-gradient(circle_at_50%_30%,#1e293b_0%,#03050a_75%)] p-6 text-center">
+    <div class="max-w-lg w-full border border-amber-400/25 bg-slate-950/70 rounded-3xl p-7 shadow-2xl">
+      <div id="chapter-end-label" class="text-xs uppercase tracking-[0.3em] text-emerald-400 font-bold mb-2">Kết thúc chương</div>
+      <h2 id="chapter-end-title" class="text-2xl sm:text-3xl font-extrabold text-amber-300 mb-4"></h2>
+      <p id="chapter-end-text" class="text-sm sm:text-base text-slate-200 leading-relaxed mb-7"></p>
+      <button id="btn-chapter-end-next" class="px-7 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-extrabold text-white text-sm shadow-lg active:scale-95 transition">SANG CHƯƠNG TIẾP →</button>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="modal-pause" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl">
+      <h2 class="text-2xl font-extrabold text-white mb-5">TẠM DỪNG</h2>
+      <div class="flex flex-col gap-2.5">
+        <button id="btn-resume" class="py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-bold text-white">TIẾP TỤC</button>
+        <button id="btn-restart-pause" class="py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 font-bold text-amber-300">CHƠI LẠI TỪ ĐẦU</button>
+        <button id="btn-back-menu" class="py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 font-bold text-slate-300">VỀ MÀN HÌNH CHÍNH</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inventory Modal -->
+  <div id="modal-inventory" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl p-5 w-full max-w-sm shadow-2xl">
+      <h3 class="text-lg font-extrabold text-amber-300 mb-3">🎒 TÚI ĐỒ</h3>
+      <div id="inventory-list" class="space-y-2 text-sm text-slate-200 max-h-60 overflow-y-auto mb-4"></div>
+      <button onclick="closeModals(); state.mode='playing';" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 font-bold">ĐÓNG</button>
+    </div>
+  </div>
+
+  <!-- Diary Modal -->
+  <div id="modal-diary" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl p-5 w-full max-w-sm shadow-2xl">
+      <h3 class="text-lg font-extrabold text-amber-300 mb-3">📓 NHẬT KÝ & MANH MỐI</h3>
+      <div id="diary-list" class="space-y-2 text-sm text-slate-200 max-h-60 overflow-y-auto mb-4"></div>
+      <button onclick="closeModals(); state.mode='playing';" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 font-bold">ĐÓNG</button>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl p-5 w-full max-w-sm shadow-2xl">
+      <h3 class="text-lg font-extrabold text-white mb-4">⚙️ CÀI ĐẶT</h3>
+      <label class="block text-xs text-slate-300 mb-2">Âm lượng: <span id="vol-label">70%</span></label>
+      <input id="vol-slider" type="range" min="0" max="100" value="70" class="w-full mb-4 accent-amber-400" />
+      <button onclick="localStorage.removeItem(SAVE_KEY); showToast('Đã xóa dữ liệu lưu!'); updateContinueBtn();" class="w-full py-2.5 mb-2 rounded-2xl bg-red-900/60 hover:bg-red-800/70 text-red-200 text-xs font-bold">XÓA TIẾN TRÌNH ĐÃ LƯU</button>
+      <button onclick="closeModals(); if(state.mode==='paused') state.mode='playing';" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 font-bold">ĐÓNG</button>
+    </div>
+  </div>
+
+  <!-- Puzzle Lock Modal (Giải mã ổ khóa 3 số - Chương 1) -->
+  <div id="modal-puzzle" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 p-4">
+    <div class="bg-slate-950 border border-amber-500/40 rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl">
+      <div class="text-xs uppercase tracking-[0.25em] text-amber-400/90 font-semibold mb-1">Giải mã cổ vật</div>
+      <h3 class="text-xl font-extrabold text-white mb-2">Ổ KHÓA CỔNG XÓM</h3>
+      <p id="puzzle-hint" class="text-xs text-slate-300 mb-5 leading-relaxed">
+        Gợi ý từ Bà Sáu & Nhật ký: Số móng con heo, số nén hương tàn, canh giờ trăng mọc (<b>5 - 3 - 7</b>).
+      </p>
+      <div class="flex items-center justify-center gap-3 mb-5">
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepPuzzleDigit(0, 1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▲</button>
+          <div id="pz-d0" class="w-14 h-14 rounded-2xl bg-slate-900 border-2 border-amber-400/50 flex items-center justify-center text-3xl font-extrabold text-amber-300">0</div>
+          <button onclick="stepPuzzleDigit(0, -1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▼</button>
+        </div>
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepPuzzleDigit(1, 1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▲</button>
+          <div id="pz-d1" class="w-14 h-14 rounded-2xl bg-slate-900 border-2 border-amber-400/50 flex items-center justify-center text-3xl font-extrabold text-amber-300">0</div>
+          <button onclick="stepPuzzleDigit(1, -1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▼</button>
+        </div>
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepPuzzleDigit(2, 1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▲</button>
+          <div id="pz-d2" class="w-14 h-14 rounded-2xl bg-slate-900 border-2 border-amber-400/50 flex items-center justify-center text-3xl font-extrabold text-amber-300">0</div>
+          <button onclick="stepPuzzleDigit(2, -1)" class="w-14 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-lg">▼</button>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closeModals(); state.mode = 'playing';" class="flex-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 font-semibold text-sm">ĐÓNG</button>
+        <button onclick="checkPuzzleCode()" class="flex-1 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm text-white">MỞ KHÓA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final Puzzle Modal (Giải mã 4 số đếm ngược 30s - Chương 6) -->
+  <div id="modal-puzzle-final" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/90 p-4">
+    <div class="bg-slate-950 border border-red-500/50 rounded-3xl p-6 w-full max-w-sm text-center shadow-[0_0_40px_rgba(220,38,38,0.35)]">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs uppercase tracking-[0.2em] text-red-400 font-bold">Phong ấn cuối cùng</span>
+        <span id="final-timer" class="px-2.5 py-1 rounded-xl bg-red-950/90 border border-red-500/50 text-red-300 text-sm font-extrabold">30s</span>
+      </div>
+      <h3 class="text-xl font-extrabold text-white mb-2">TẾ ĐÀN TRĂNG MÁU</h3>
+      <p class="text-xs text-slate-300 mb-5 leading-relaxed">
+        Nhập mật mã <b>4 số</b> từ Bia đá cổ trước khi hết giờ! Sai sẽ bị <b>trừ 5 giây</b>.
+      </p>
+      <div class="flex items-center justify-center gap-2 mb-5">
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepFinalDigit(0, 1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▲</button>
+          <div id="fpz-d0" class="w-12 h-14 rounded-2xl bg-slate-900 border-2 border-red-400/50 flex items-center justify-center text-2xl font-extrabold text-red-300">0</div>
+          <button onclick="stepFinalDigit(0, -1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▼</button>
+        </div>
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepFinalDigit(1, 1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▲</button>
+          <div id="fpz-d1" class="w-12 h-14 rounded-2xl bg-slate-900 border-2 border-red-400/50 flex items-center justify-center text-2xl font-extrabold text-red-300">0</div>
+          <button onclick="stepFinalDigit(1, -1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▼</button>
+        </div>
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepFinalDigit(2, 1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▲</button>
+          <div id="fpz-d2" class="w-12 h-14 rounded-2xl bg-slate-900 border-2 border-red-400/50 flex items-center justify-center text-2xl font-extrabold text-red-300">0</div>
+          <button onclick="stepFinalDigit(2, -1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▼</button>
+        </div>
+        <div class="flex flex-col items-center gap-1">
+          <button onclick="stepFinalDigit(3, 1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▲</button>
+          <div id="fpz-d3" class="w-12 h-14 rounded-2xl bg-slate-900 border-2 border-red-400/50 flex items-center justify-center text-2xl font-extrabold text-red-300">0</div>
+          <button onclick="stepFinalDigit(3, -1)" class="w-12 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">▼</button>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="stopFinalPuzzleTimer(); closeModals(); state.mode = 'playing';" class="flex-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 font-semibold text-sm">THOÁT</button>
+        <button onclick="checkFinalPuzzleCode()" class="flex-1 py-2.5 rounded-2xl bg-red-600 hover:bg-red-500 font-bold text-sm text-white">PHÁ PHONG ẤN</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="screen-gameover" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-black/90 p-6 text-center">
+    <h2 class="text-4xl font-extrabold text-red-500 mb-2">BẠN ĐÃ GỤC NGÃ</h2>
+    <p class="text-sm text-slate-300 mb-6">Heo Năm Móng đã tóm được Tư Lộc trong đêm tối...</p>
+    <button id="btn-retry" class="px-8 py-3.5 rounded-2xl bg-red-600 hover:bg-red-500 font-extrabold text-white">CHƠI LẠI</button>
+  </div>
+
+  <!-- Victory Screen -->
+  <div id="screen-victory" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-slate-950/95 p-6 text-center">
+    <div class="text-xs uppercase tracking-[0.3em] text-emerald-400 font-bold mb-2">Hoàn thành Chương 1–7</div>
+    <h2 class="text-3xl sm:text-4xl font-extrabold text-amber-300 mb-3">BÌNH MINH TRÊN SÓC TRĂNG</h2>
+    <p class="text-sm text-slate-300 max-w-sm mb-6">Bạn đã phá vỡ lời nguyền tế đàn trăng máu, đọc di thư cuối của Bà Sáu và rời làng trên chuyến thuyền sớm... nhưng tiếng bước chân năm móng vẫn văng vẳng đâu đây.</p>
+    <button id="btn-play-again" class="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-extrabold text-white">CHƠI LẠI</button>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const SAVE_KEY = 'heo_nam_mong_save_v3';
+
+    const canvas = el('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const minimapCanvas = el('minimap');
+    const minimapCtx = minimapCanvas.getContext('2d');
+    const lightCanvas = document.createElement('canvas');
+    const lightCtx = lightCanvas.getContext('2d');
+
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let WORLD_W = 1400;
+    let WORLD_H = 980;
+    let currentMapIndex = 0;
+    let minimapVisible = true;
+    let walls = [];
+    let joyX = 0, joyY = 0;
+    const keys = { up: false, down: false, left: false, right: false, sprint: false };
+
+    function resize() {
+      viewW = canvas.width = lightCanvas.width = window.innerWidth;
+      viewH = canvas.height = lightCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    /* ---------- Audio Engine (Web Audio API) ---------- */
+    const audio = {
+      ctx: null,
+      volume: 0.7,
+      windGain: null,
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        this.startWind();
+      },
+      startWind() {
+        if (!this.ctx || this.windGain) return;
+        const bufferSize = this.ctx.sampleRate * 2;
+        const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+
+        const whiteNoise = this.ctx.createBufferSource();
+        whiteNoise.buffer = noiseBuffer;
+        whiteNoise.loop = true;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 340;
+        filter.Q.value = 2.8;
+
+        // LFO làm tiếng gió rít lên xuống tự nhiên
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        lfo.frequency.value = 0.16;
+        lfoGain.gain.value = 170;
+        lfo.connect(lfoGain);
+        lfoGain.connect(filter.frequency);
+        lfo.start();
+
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0.08 * this.volume;
+
+        whiteNoise.connect(filter);
+        filter.connect(this.windGain);
+        this.windGain.connect(this.ctx.destination);
+        whiteNoise.start();
+      },
+      setVolume(v) {
+        this.volume = v;
+        if (this.windGain && this.ctx) {
+          this.windGain.gain.setTargetAtTime(0.08 * this.volume, this.ctx.currentTime, 0.1);
+        }
+      },
+      tone(freq, dur, type = 'sine', gainVal = 0.15) {
+        if (!this.ctx) return;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type;
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(gainVal * this.volume, this.ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start();
+        o.stop(this.ctx.currentTime + dur);
+      },
+      pickup() { this.tone(620, 0.12, 'triangle', 0.2); setTimeout(() => this.tone(860, 0.16, 'triangle', 0.18), 80); },
+      step() { this.tone(110 + Math.random() * 25, 0.05, 'triangle', 0.05); },
+      pigGrowl() { this.tone(85, 0.35, 'sawtooth', 0.24); setTimeout(() => this.tone(62, 0.3, 'sawtooth', 0.2), 110); },
+      scare() { this.tone(920, 0.38, 'sawtooth', 0.3); this.tone(120, 0.45, 'square', 0.25); }
+    };
+
+    /* ---------- Maps (3 Chapters) ---------- */
+    const maps = [
+      {
+        name: 'Chương 1: Ngôi Nhà Cuối Xóm',
+        quest: 'Chương 1: Hỏi Bà Sáu, tìm Chìa khóa & giải mã cổng',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 180, y: 780 },
+        pigStart: { x: 1080, y: 260 },
+        waypoints: [{ x: 1080, y: 260 }, { x: 1080, y: 740 }, { x: 560, y: 740 }, { x: 560, y: 260 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          // Nhà gỗ của Bà Sáu (góc dưới bên trái, có cửa mở ở phía trên)
+          { x: 160, y: 630, w: 95, h: 24 }, { x: 325, y: 630, w: 125, h: 24 },
+          { x: 160, y: 630, w: 24, h: 240 }, { x: 426, y: 630, w: 24, h: 240 },
+          { x: 160, y: 846, w: 290, h: 24 },
+          // Các vách tường & nhà cũ trong xóm
+          { x: 320, y: 180, w: 220, h: 44 }, { x: 320, y: 360, w: 220, h: 44 },
+          { x: 760, y: 420, w: 240, h: 44 }, { x: 820, y: 650, w: 44, h: 190 }
+        ],
+        interactables: [
+          { id: 'ba-sau', type: 'npc', x: 305, y: 745, r: 42, label: 'Bà Sáu (Trò chuyện)', collected: false },
+          { id: 'diary-1', type: 'diary', x: 420, y: 290, r: 36, label: 'Nhật ký cũ', collected: false },
+          { id: 'mirror-1', type: 'mirror', x: 880, y: 500, r: 36, label: 'Gương cổ', collected: false },
+          { id: 'key-1', type: 'key', x: 1180, y: 780, r: 36, label: 'Chìa khóa cổng', collected: false },
+          { id: 'bush-1', type: 'bush', x: 640, y: 560, r: 46, label: 'Bụi chuối (Trốn)', collected: false },
+          { id: 'gate-1', type: 'gate', x: 1290, y: 180, r: 52, label: 'Cổng sang Chương 2', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 2: Rừng Dừa & Bờ Sông',
+        quest: 'Chương 2: Vượt rừng dừa & tìm cổng vào Nghĩa Địa',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 160, y: 490 },
+        pigStart: { x: 1020, y: 490 },
+        waypoints: [{ x: 1020, y: 220 }, { x: 1020, y: 780 }, { x: 480, y: 780 }, { x: 480, y: 220 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          { x: 380, y: 160, w: 50, h: 240 }, { x: 680, y: 380, w: 50, h: 240 },
+          { x: 960, y: 160, w: 50, h: 220 }, { x: 960, y: 600, w: 50, h: 220 }
+        ],
+        interactables: [
+          { id: 'ong-nam', type: 'npc', x: 240, y: 260, r: 42, label: 'Ông Năm (Bến đò)', collected: false },
+          { id: 'diary-2', type: 'diary', x: 560, y: 240, r: 36, label: 'Mảnh thư ướt', collected: false },
+          { id: 'bush-2', type: 'bush', x: 540, y: 680, r: 46, label: 'Bụi chuối (Trốn)', collected: false },
+          { id: 'gate-2', type: 'gate', x: 1280, y: 490, r: 52, label: 'Lối vào Chương 3', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 3: Nghĩa Địa Cổ & Miếu Thờ',
+        quest: 'Chương 3: Gặp Người đàn bà áo trắng & tìm Bản đồ',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 160, y: 820 },
+        pigStart: { x: 1120, y: 240 },
+        waypoints: [{ x: 1120, y: 240 }, { x: 1120, y: 780 }, { x: 420, y: 780 }, { x: 420, y: 240 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          { x: 560, y: 340, w: 280, h: 36 }, { x: 560, y: 600, w: 280, h: 36 },
+          { x: 300, y: 460, w: 60, h: 60 }, { x: 1040, y: 460, w: 60, h: 60 }
+        ],
+        interactables: [
+          { id: 'ghost-npc', type: 'ghost-npc', x: 700, y: 490, r: 44, label: 'Người đàn bà áo trắng', collected: false },
+          { id: 'bracelet', type: 'key', x: 1180, y: 760, r: 36, label: 'Vòng tay cổ', collected: false },
+          { id: 'forest-map', type: 'diary', x: 260, y: 220, r: 36, label: 'Bản đồ khu rừng', collected: false },
+          { id: 'gate-3', type: 'gate', x: 1280, y: 180, r: 52, label: 'Lối vào Chương 4', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 4: Khu Rừng Sau Làng',
+        quest: 'Chương 4: Trốn chạy Heo Năm Móng, tìm Bùa hộ mệnh & thoát khỏi rừng',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 150, y: 820 },
+        pigStart: { x: 1140, y: 240 },
+        waypoints: [{ x: 1140, y: 240 }, { x: 960, y: 720 }, { x: 480, y: 760 }, { x: 460, y: 260 }, { x: 840, y: 460 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          // Các cụm cây rừng & đá chắn đường
+          { x: 280, y: 580, w: 70, h: 160 }, { x: 460, y: 220, w: 80, h: 170 },
+          { x: 640, y: 500, w: 160, h: 70 }, { x: 840, y: 200, w: 70, h: 180 },
+          { x: 1020, y: 480, w: 80, h: 190 }, { x: 340, y: 380, w: 60, h: 60 }
+        ],
+        interactables: [
+          { id: 'thay-bay', type: 'npc', x: 230, y: 740, r: 42, label: 'Thầy Cúng Bảy', collected: false },
+          { id: 'bush-4a', type: 'bush', x: 390, y: 690, r: 46, label: 'Bụi chuối (Trốn)', collected: false },
+          { id: 'bush-4b', type: 'bush', x: 920, y: 360, r: 46, label: 'Bụi chuối (Trốn)', collected: false },
+          { id: 'trap-4a', type: 'trap', x: 560, y: 640, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-4b', type: 'trap', x: 640, y: 320, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-4c', type: 'trap', x: 980, y: 690, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-4d', type: 'trap', x: 1180, y: 360, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'amulet', type: 'key', x: 740, y: 250, r: 36, label: 'Bùa hộ mệnh', collected: false },
+          { id: 'diary-4', type: 'diary', x: 1120, y: 780, r: 36, label: 'Mảnh nhật ký cuối', collected: false },
+          { id: 'gate-4', type: 'gate', x: 1290, y: 180, r: 52, label: 'Lối vào Chương 5', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 5: Sự Thật Bị Chôn Giấu',
+        quest: 'Chương 5: Khám phá đền cổ, tìm Bức thư tuyệt mệnh & Chìa khóa hầm',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 140, y: 490 },
+        pigStart: { x: 1120, y: 490 },
+        waypoints: [{ x: 1120, y: 220 }, { x: 1120, y: 760 }, { x: 640, y: 760 }, { x: 640, y: 220 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          // Hành lang đá đền thờ cổ
+          { x: 300, y: 180, w: 48, h: 240 }, { x: 300, y: 560, w: 48, h: 240 },
+          { x: 560, y: 320, w: 280, h: 42 }, { x: 560, y: 618, w: 280, h: 42 },
+          { x: 980, y: 180, w: 48, h: 240 }, { x: 980, y: 560, w: 48, h: 240 }
+        ],
+        interactables: [
+          { id: 'ba-lao-den', type: 'npc', x: 230, y: 300, r: 42, label: 'Bà Lão Gác Đền', collected: false },
+          { id: 'bush-5', type: 'bush', x: 700, y: 490, r: 46, label: 'Bụi rậm (Trốn)', collected: false },
+          { id: 'trap-5a', type: 'trap', x: 460, y: 490, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-5b', type: 'trap', x: 900, y: 490, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-5c', type: 'trap', x: 700, y: 280, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-5d', type: 'trap', x: 700, y: 700, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-5e', type: 'trap', x: 1120, y: 360, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'truth-letter', type: 'diary', x: 700, y: 200, r: 36, label: 'Bức thư tuyệt mệnh', collected: false },
+          { id: 'crypt-key', type: 'key', x: 700, y: 780, r: 36, label: 'Chìa khóa hầm', collected: false },
+          { id: 'gate-5', type: 'gate', x: 1290, y: 490, r: 52, label: 'Lối vào Chương 6', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 6: Đêm Trăng Cuối Cùng',
+        quest: 'Chương 6: Đọc Bia đá cổ & phá phong ấn 4 số trong 30 giây',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 140, y: 490 },
+        pigStart: { x: 1120, y: 490 },
+        waypoints: [{ x: 1120, y: 200 }, { x: 1120, y: 780 }, { x: 520, y: 780 }, { x: 520, y: 200 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          // Tế đàn cổ hình bát giác cách điệu
+          { x: 380, y: 260, w: 180, h: 36 }, { x: 840, y: 260, w: 180, h: 36 },
+          { x: 380, y: 684, w: 180, h: 36 }, { x: 840, y: 684, w: 180, h: 36 },
+          { x: 640, y: 440, w: 120, h: 100 }
+        ],
+        interactables: [
+          { id: 'bush-6', type: 'bush', x: 470, y: 490, r: 46, label: 'Bụi rậm (Trốn)', collected: false },
+          { id: 'trap-6a', type: 'trap', x: 320, y: 490, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-6b', type: 'trap', x: 700, y: 220, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-6c', type: 'trap', x: 700, y: 760, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-6d', type: 'trap', x: 960, y: 490, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'trap-6e', type: 'trap', x: 1160, y: 340, r: 24, label: 'Bẫy sắt', collected: false },
+          { id: 'stele-6', type: 'diary', x: 700, y: 140, r: 38, label: 'Bia đá cổ (Mật mã)', collected: false },
+          { id: 'moon-gem', type: 'key', x: 700, y: 840, r: 36, label: 'Ngọc trăng máu', collected: false },
+          { id: 'gate-6', type: 'gate', x: 1290, y: 490, r: 54, label: 'Phong ấn cuối cùng', collected: false }
+        ]
+      },
+      {
+        name: 'Chương 7: Bình Minh Trên Đất Sóc Trăng',
+        quest: 'Chương 7: Tìm Di thư của Bà Sáu & lên thuyền rời làng',
+        worldW: 1400, worldH: 980,
+        playerStart: { x: 160, y: 490 },
+        pigStart: { x: 1180, y: 220 },
+        waypoints: [{ x: 1180, y: 220 }, { x: 1180, y: 760 }, { x: 640, y: 760 }],
+        walls: [
+          { x: 0, y: 0, w: 1400, h: 32 }, { x: 0, y: 948, w: 1400, h: 32 },
+          { x: 0, y: 0, w: 32, h: 980 }, { x: 1368, y: 0, w: 32, h: 980 },
+          { x: 460, y: 220, w: 60, h: 200 }, { x: 460, y: 560, w: 60, h: 200 },
+          { x: 860, y: 340, w: 60, h: 300 }
+        ],
+        interactables: [
+          { id: 'letter-7', type: 'diary', x: 680, y: 490, r: 38, label: 'Di thư của Bà Sáu', collected: false },
+          { id: 'bush-7', type: 'bush', x: 320, y: 320, r: 46, label: 'Bụi chuối (Trốn)', collected: false },
+          { id: 'gate-7', type: 'gate', x: 1290, y: 490, r: 54, label: 'Bến thuyền rời làng', collected: false }
+        ]
+      }
+    ];
+
+    /* ---------- Game State ---------- */
+    const state = {
+      mode: 'menu',
+      time: 0,
+      lives: 3,
+      shake: 0,
+      camX: 0,
+      camY: 0,
+      camAngle: 0,
+      targetCamAngle: 0,
+      moveTarget: null,
+      flashlightOn: true,
+      battery: 100,
+      stepTimer: 0,
+      scareCooldown: 0,
+      randomScareTimer: 15,
+      shadowDash: null,
+      ghostBehind: null,
+      doorSlamDone: false,
+      bushScareDone: false,
+      hasKey: false,
+      hasDiary: false,
+      talkedBaSau: false,
+      gateUnlocked: false,
+      braceletBoostTimer: 0,
+      hasForestMap: false,
+      dashTimer: 0,
+      dashCooldown: 0,
+      puzzleDigits: [0, 0, 0],
+      finalPuzzleDigits: [0, 0, 0, 0],
+      finalPuzzleTime: 30,
+      finalPuzzleTimerId: null,
+      maxUnlockedChapter: 0,
+      inventory: [],
+      diary: [],
+      interactables: [],
+      waypoints: [],
+      player: { x: 180, y: 780, r: 18, angle: 0, hidden: false },
+      pig: { x: 1080, y: 260, r: 28, angle: Math.PI, wpIndex: 0, state: 'patrol', alertTimer: 0, stuckTimer: 0, lastX: 1080, lastY: 260 }
+    };
+
+    function loadMap(idx) {
+      currentMapIndex = idx;
+      if (idx > state.maxUnlockedChapter) state.maxUnlockedChapter = idx;
+      const m = maps[idx];
+      WORLD_W = m.worldW;
+      WORLD_H = m.worldH;
+      walls = m.walls;
+      state.waypoints = m.waypoints;
+      state.interactables = m.interactables.map(i => ({ ...i }));
+      state.player.x = m.playerStart.x;
+      state.player.y = m.playerStart.y;
+      state.player.hidden = false;
+      state.moveTarget = null;
+      state.pig.x = m.pigStart.x;
+      state.pig.y = m.pigStart.y;
+      state.pig.wpIndex = 0;
+      state.pig.state = 'patrol';
+      state.pig.stuckTimer = 0;
+      state.camX = state.player.x - viewW * 0.5;
+      state.camY = state.player.y - viewH * 0.5;
+      const q = el('hud-quest');
+      if (q) q.textContent = m.quest;
+      const chBtn = el('btn-next-chapter');
+      if (chBtn) chBtn.textContent = `🗺️ Ch.${idx + 1}`;
+    }
+
+    function saveProgress() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify({
+          mapIndex: currentMapIndex,
+          maxUnlockedChapter: state.maxUnlockedChapter,
+          lives: state.lives,
+          inventory: state.inventory,
+          diary: state.diary,
+          gateUnlocked: state.gateUnlocked
+        }));
+        updateContinueBtn();
+      } catch (e) {}
+    }
+
+    function updateContinueBtn() {
+      const btn = el('btn-continue');
+      if (!btn) return;
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        try {
+          const data = JSON.parse(raw);
+          btn.textContent = `TIẾP TỤC (CHƯƠNG ${(data.mapIndex || 0) + 1})`;
+          btn.classList.remove('hidden');
+          return;
+        } catch (e) {}
+      }
+      btn.classList.add('hidden');
+    }
+
+    function useInventoryItem(name) {
+      audio.init();
+      if (name.includes('Vòng tay cổ') || name.includes('Bùa hộ mệnh')) {
+        state.braceletBoostTimer = 8;
+        audio.pickup();
+        closeModals();
+        state.mode = 'playing';
+        showToast(`Đã kích hoạt ${name}! Giảm tầm phát hiện của Heo Năm Móng trong 8s.`);
+      } else if (name.includes('Bia đá cổ')) {
+        showToast('Bia đá cổ: Mật mã Phong ấn cuối cùng là 1 - 9 - 4 - 5.');
+      } else if (name.includes('Nhật ký') || name.includes('Mảnh thư')) {
+        showToast('Gợi ý mật mã cổng Chương 1: 5 - 3 - 7.');
+      } else if (name.includes('Bản đồ khu rừng')) {
+        state.hasForestMap = true;
+        showToast('Bản đồ khu rừng đang hoạt động — Minimap quét toàn cảnh!');
+      } else if (name.includes('Chìa khóa')) {
+        showToast('Mang chìa khóa tới cổng để mở khóa!');
+      } else {
+        showToast(`Đang mang theo: ${name}`);
+      }
+    }
+
+    function updateHUD() {
+      const heartsEl = el('hud-hearts');
+      if (heartsEl) {
+        const count = Math.max(0, state.lives);
+        heartsEl.textContent = count > 0 ? '❤️'.repeat(count) : '💔';
+      }
+
+      const questEl = el('hud-quest');
+      if (questEl && maps[currentMapIndex]) {
+        questEl.textContent = maps[currentMapIndex].quest;
+      }
+
+      const invEl = el('inventory-list');
+      if (invEl) {
+        if (state.inventory.length === 0) {
+          invEl.innerHTML = '<div class="text-slate-400 text-xs italic">Túi đồ đang trống. Hãy tìm vật phẩm trên bản đồ!</div>';
+        } else {
+          invEl.innerHTML = state.inventory.map((item, idx) => `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-white/10">
+              <span class="font-semibold text-amber-200 truncate">${item}</span>
+              <button onclick="useInventoryItem(state.inventory[${idx}])" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200 text-xs font-bold shrink-0">DÙNG</button>
+            </div>
+          `).join('');
+        }
+      }
+
+      const diaryEl = el('diary-list');
+      if (diaryEl) {
+        if (state.diary.length === 0) {
+          diaryEl.innerHTML = '<div class="text-slate-400 text-xs italic">Chưa có ghi chép nào. Hãy nói chuyện với Bà Sáu hoặc nhặt nhật ký!</div>';
+        } else {
+          diaryEl.innerHTML = state.diary.map(entry => `
+            <div class="px-3 py-2 rounded-xl bg-slate-800/80 border border-amber-400/20 text-slate-200 text-xs leading-relaxed">${entry}</div>
+          `).join('');
+        }
+      }
+    }
+
+    function showToast(msg) {
+      const t = el('toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.add('hidden'), 2800);
+    }
+
+    function closeModals() {
+      ['modal-pause', 'modal-inventory', 'modal-diary', 'modal-settings', 'modal-puzzle', 'modal-puzzle-final'].forEach(id => {
+        const m = el(id);
+        if (m) {
+          m.classList.add('hidden');
+          m.classList.remove('flex');
+        }
+      });
+    }
+
+    function openModal(id) {
+      closeModals();
+      const m = el(id);
+      if (m) {
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+    }
+
+    function stepPuzzleDigit(idx, delta) {
+      audio.init();
+      audio.tone(360 + idx * 80, 0.05, 'triangle', 0.12);
+      state.puzzleDigits[idx] = (state.puzzleDigits[idx] + delta + 10) % 10;
+      const dEl = el(`pz-d${idx}`);
+      if (dEl) dEl.textContent = String(state.puzzleDigits[idx]);
+    }
+
+    function checkPuzzleCode() {
+      const code = state.puzzleDigits.join('');
+      if (code === '537') {
+        audio.pickup();
+        state.gateUnlocked = true;
+        closeModals();
+        state.mode = 'playing';
+        showToast('CẠCH! Mật mã đúng — Cổng sang Chương 2 đã mở!');
+      } else {
+        audio.pigGrowl();
+        state.shake = 12;
+        showToast('Sai mật mã! Tiếng động vừa vang lên trong đêm...');
+      }
+    }
+
+    function stopFinalPuzzleTimer() {
+      if (state.finalPuzzleTimerId) {
+        clearInterval(state.finalPuzzleTimerId);
+        state.finalPuzzleTimerId = null;
+      }
+    }
+
+    function startFinalPuzzle() {
+      stopFinalPuzzleTimer();
+      state.mode = 'paused';
+      state.finalPuzzleTime = 30;
+      const tEl = el('final-timer');
+      if (tEl) tEl.textContent = '30s';
+      openModal('modal-puzzle-final');
+      state.finalPuzzleTimerId = setInterval(() => {
+        state.finalPuzzleTime--;
+        if (tEl) tEl.textContent = `${Math.max(0, state.finalPuzzleTime)}s`;
+        if (state.finalPuzzleTime <= 0) {
+          stopFinalPuzzleTimer();
+          closeModals();
+          state.lives--;
+          updateHUD();
+          triggerJumpscare('HẾT GIỜ! Phong ấn phản phệ khiến bạn mất 1 mạng!');
+          if (state.lives <= 0) {
+            state.mode = 'gameover';
+            el('hud-top').classList.add('hidden');
+            el('hud-controls').classList.add('hidden');
+            minimapCanvas.classList.add('hidden');
+            el('screen-gameover').classList.remove('hidden');
+            el('screen-gameover').classList.add('flex');
+          } else {
+            state.mode = 'playing';
+          }
+        }
+      }, 1000);
+    }
+
+    function stepFinalDigit(idx, delta) {
+      audio.init();
+      audio.tone(320 + idx * 70, 0.05, 'triangle', 0.14);
+      state.finalPuzzleDigits[idx] = (state.finalPuzzleDigits[idx] + delta + 10) % 10;
+      const dEl = el(`fpz-d${idx}`);
+      if (dEl) dEl.textContent = String(state.finalPuzzleDigits[idx]);
+    }
+
+    function checkFinalPuzzleCode() {
+      const code = state.finalPuzzleDigits.join('');
+      if (code === '1945') {
+        stopFinalPuzzleTimer();
+        closeModals();
+        audio.pickup();
+        loadMap(6);
+        updateHUD();
+        saveProgress();
+        playChapterIntro(6, () => {
+          beginPlayingUI();
+          showToast('Đã phá phong ấn! Bắt đầu Chương 7: Hậu truyện.');
+        });
+      } else {
+        state.finalPuzzleTime = Math.max(1, state.finalPuzzleTime - 5);
+        const tEl = el('final-timer');
+        if (tEl) tEl.textContent = `${state.finalPuzzleTime}s`;
+        audio.pigGrowl();
+        state.shake = 16;
+        showToast('SAI MẬT MÃ! Bị trừ 5 giây! (Gợi ý từ Bia đá cổ: 1-9-4-5)');
+      }
+    }
+
+    /* ---------- Intro Cutscene ---------- */
+    const introLines = [
+      'Đêm rằm tháng bảy, sương mù phủ kín con đường đất đỏ dẫn về làng quê Sóc Trăng...',
+      'Tư Lộc trở về sau nhiều năm xa cách, chỉ còn ánh đèn pin yếu ớt và những vết chân năm móng hằn sâu trước hiên nhà.',
+      'Hãy lắng nghe lời Bà Sáu, tìm manh mối, giải mã ổ khóa cổng xóm và đừng để Heo Năm Móng tóm được bạn!'
+    ];
+    const chapterIntros = {
+      1: {
+        title: 'Chương 2 • Bí Mật Của Bà Sáu',
+        lines: [
+          'Cánh cổng gỗ kẽo kẹt mở ra. Tư Lộc bước qua ranh giới xóm cũ, phía sau là tiếng gầm rú vọng lại trong sương...',
+          'Trước mắt là Rừng Dừa và Bờ Sông âm u. Những mảnh thư ướt sũng trôi dạt gợi nhớ về một bí mật mà Bà Sáu chưa kịp kể hết.',
+          'Hãy cẩn trọng với những lùm dừa rậm rạp, tìm manh mối còn sót lại và tiến về lối vào Nghĩa Địa Cổ!'
+        ]
+      },
+      2: {
+        title: 'Chương 3 • Người Đàn Bà Áo Trắng',
+        lines: [
+          'Gió sông lạnh buốt thổi tắt ngọn lửa đèn dầu xa xa. Không khí đặc quánh mùi nhang tàn và đất ẩm...',
+          'Bạn đã đặt chân tới Nghĩa Địa Cổ & Miếu Thờ — nơi người dân truyền tai nhau về hồn ma người đàn bà áo trắng vẫn quanh quẩn tìm lại chiếc vòng tay.',
+          'Hãy gặp bà ấy, lấy Bản đồ khu rừng để mở tầm quét toàn cảnh và tìm đường thoát khỏi đêm trăng kinh hoàng này!'
+        ]
+      },
+      3: {
+        title: 'Chương 4 • Khu Rừng Sau Làng',
+        lines: [
+          'Rời khỏi nghĩa địa cổ, tiếng gầm rú của Heo Năm Móng vang dội ngay sát phía sau lưng...',
+          'Tư Lộc chạy lạc vào Khu Rừng Sau Làng — nơi tán cây dày đặc che khuất ánh trăng, chỉ còn tiếng gió rít và hơi thở nặng nề bám theo.',
+          'Hãy tận dụng bụi chuối để ẩn nấp, tìm Bùa hộ mệnh, Mảnh nhật ký cuối và thoát khỏi khu rừng trước khi trời sáng!'
+        ]
+      },
+      4: {
+        title: 'Chương 5 • Sự Thật Bị Chôn Giấu',
+        lines: [
+          'Băng qua bìa rừng rậm rạp, Tư Lộc phát hiện một đền thờ đá cổ bị rêu phong che phủ suốt nhiều thập kỷ...',
+          'Đây chính là nơi cất giữ bí mật về nguồn gốc của Heo Năm Móng và lời nguyền đè nặng lên dòng họ.',
+          'Hãy tìm Bức thư tuyệt mệnh và Chìa khóa hầm để khám phá sự thật trước khi bước vào đêm trăng cuối cùng!'
+        ]
+      },
+      5: {
+        title: 'Chương 6 • Đêm Trăng Cuối Cùng',
+        lines: [
+          'Ánh trăng máu phủ xuống tế đàn cổ. Tiếng gầm rú của Heo Năm Móng vang dội khắp không gian như muốn xé toạc màn đêm...',
+          'Đây là trận chiến cuối cùng của Tư Lộc! Hãy tìm Bia đá cổ để biết mật mã 4 số, nhặt Ngọc trăng máu và chạy đến Phong ấn cuối cùng.',
+          'Cẩn thận: Khi chạm vào Phong ấn, bạn chỉ có đúng 30 giây để phá giải dưới áp lực nghẹt thở!'
+        ]
+      },
+      6: {
+        title: 'Chương 7 • Bình Minh Trên Đất Sóc Trăng',
+        lines: [
+          'Phong ấn vỡ tan. Ánh trăng máu nhạt dần, nhường chỗ cho tia nắng bình minh đầu tiên xuyên qua hàng dừa nước...',
+          'Tư Lộc kiệt sức lê bước ra bờ sông, nơi con thuyền gỗ cũ đang chờ. Nhưng trước khi rời đi, một lá thư của Bà Sáu vẫn nằm lại bên bến.',
+          'Hãy tìm Di thư cuối cùng và lên thuyền rời khỏi ngôi làng bí ẩn này!'
+        ]
+      }
+    };
+    const chapterEndings = {
+      0: {
+        label: 'HOÀN THÀNH CHƯƠNG 1',
+        title: 'Cánh Cổng Xóm Cũ Mở Ra',
+        text: 'Tiếng ổ khóa bật mạnh giữa màn đêm tĩnh mịch. Tư Lộc kịp lách qua khe cổng trước khi tiếng bước chân năm móng ập tới sau lưng. Phía trước là bóng tối dày đặc của Rừng Dừa & Bờ Sông...'
+      },
+      1: {
+        label: 'HOÀN THÀNH CHƯƠNG 2',
+        title: 'Bóng Dáng Bên Bờ Sông',
+        text: 'Rời khỏi rừng dừa âm u, mảnh thư ướt sũng trong túi như lạnh buốt hơn. Từ phía xa, ánh nến leo lét hắt ra từ khu Nghĩa Địa Cổ — nơi một bóng áo trắng đang lặng lẽ đứng đợi.'
+      },
+      2: {
+        label: 'HOÀN THÀNH CHƯƠNG 3',
+        title: 'Lời Nhắn Của Hồn Ma',
+        text: 'Người đàn bà áo trắng tan vào làn sương lạnh, để lại chiếc vòng tay cổ và tấm bản đồ khu rừng. Tiếng gầm rú vang dội gần hơn bao giờ hết — Tư Lộc buộc phải lao thẳng vào rừng sâu!'
+      },
+      3: {
+        label: 'HOÀN THÀNH CHƯƠNG 4',
+        title: 'Thoát Khỏi Cạm Bẫy Rừng Sâu',
+        text: 'Vượt qua những chiếc bẫy sắt rỉ sét và hơi thở dồn dập của Heo Năm Móng, Tư Lộc cuối cùng cũng chạm tới bìa rừng. Trước mắt hiện ra một đền thờ đá cổ bị rêu phong che kín.'
+      },
+      4: {
+        label: 'HOÀN THÀNH CHƯƠNG 5',
+        title: 'Sự Thật Được Hé Lộ',
+        text: 'Bức thư tuyệt mệnh đã phơi bày lời nguyền đè nặng lên dòng họ suốt hàng chục năm. Chìa khóa hầm nặng trĩu trong tay — chỉ còn lại đêm trăng máu cuối cùng ở tế đàn cổ.'
+      },
+      5: {
+        label: 'HOÀN THÀNH CHƯƠNG 6',
+        title: 'Phong Ấn Vỡ Tan',
+        text: 'Ánh sáng chói lòa xé toạc bầu trời đỏ thẫm khi mật mã 1-9-4-5 vang lên. Heo Năm Móng gầm thét rồi chìm dần vào sương mù. Phía đông, những tia nắng bình minh đầu tiên đang dần ló rạng...'
+      }
+    };
+    let activeIntroLines = introLines;
+    let onIntroComplete = null;
+    let onChapterEndNext = null;
+    let introStep = 0;
+    let introTyping = null;
+
+    function showIntroLine(i) {
+      introStep = i;
+      const target = el('intro-text');
+      const nextBtn = el('btn-intro-next');
+      target.textContent = '';
+      clearInterval(introTyping);
+      const text = activeIntroLines[i];
+      let c = 0;
+      introTyping = setInterval(() => {
+        target.textContent += text[c++];
+        if (c >= text.length) clearInterval(introTyping);
+      }, 24);
+      nextBtn.textContent = i === activeIntroLines.length - 1 ? 'BẮT ĐẦU CHƠI' : 'TIẾP TỤC →';
+    }
+
+    function playChapterIntro(chapterIdx, callback) {
+      const data = chapterIntros[chapterIdx];
+      if (!data) {
+        if (callback) callback();
+        return;
+      }
+      state.mode = 'paused';
+      activeIntroLines = data.lines;
+      onIntroComplete = callback || null;
+      const titleEl = el('screen-intro')?.querySelector('.uppercase');
+      if (titleEl) titleEl.textContent = data.title;
+      el('screen-intro').classList.remove('hidden');
+      el('screen-intro').classList.add('flex');
+      el('hud-top').classList.add('hidden');
+      el('hud-controls').classList.add('hidden');
+      minimapCanvas.classList.add('hidden');
+      showIntroLine(0);
+    }
+
+    function showChapterEnding(fromChapterIdx, nextChapterIdx, toastMsg) {
+      const ending = chapterEndings[fromChapterIdx];
+      if (!ending) {
+        loadMap(nextChapterIdx);
+        updateHUD();
+        saveProgress();
+        playChapterIntro(nextChapterIdx, () => {
+          beginPlayingUI();
+          if (toastMsg) showToast(toastMsg);
+        });
+        return;
+      }
+      state.mode = 'paused';
+      el('hud-top').classList.add('hidden');
+      el('hud-controls').classList.add('hidden');
+      minimapCanvas.classList.add('hidden');
+      el('chapter-end-label').textContent = ending.label;
+      el('chapter-end-title').textContent = ending.title;
+      el('chapter-end-text').textContent = ending.text;
+      el('btn-chapter-end-next').textContent = `SANG CHƯƠNG ${nextChapterIdx + 1} →`;
+      onChapterEndNext = () => {
+        el('screen-chapter-end').classList.add('hidden');
+        el('screen-chapter-end').classList.remove('flex');
+        loadMap(nextChapterIdx);
+        updateHUD();
+        saveProgress();
+        playChapterIntro(nextChapterIdx, () => {
+          beginPlayingUI();
+          if (toastMsg) showToast(toastMsg);
+        });
+      };
+      el('screen-chapter-end').classList.remove('hidden');
+      el('screen-chapter-end').classList.add('flex');
+    }
+
+    function beginPlayingUI() {
+      el('screen-intro').classList.add('hidden');
+      el('screen-intro').classList.remove('flex');
+      el('hud-top').classList.remove('hidden');
+      el('hud-top').classList.add('flex');
+      el('hud-controls').classList.remove('hidden');
+      el('hud-controls').classList.add('flex');
+      if (minimapVisible) minimapCanvas.classList.remove('hidden');
+      state.mode = 'playing';
+      showToast('Chạm bản đồ hoặc dùng Joystick để di chuyển!');
+    }
+
+    /* ---------- Jump Scare System ---------- */
+    function triggerJumpscare(text = 'GIẬT MÌNH!') {
+      if (state.scareCooldown > 0) return;
+      state.scareCooldown = 4.5;
+      audio.scare();
+      state.shake = 18;
+      const ov = el('scare-overlay');
+      ov.classList.remove('hidden');
+      ov.classList.add('flex');
+      setTimeout(() => {
+        ov.classList.add('hidden');
+        ov.classList.remove('flex');
+      }, 480);
+      showToast(text);
+    }
+
+    function triggerRandomJumpscare() {
+      const r = Math.random();
+      if (r < 0.35) {
+        state.shadowDash = { x: state.player.x - 320, y: state.player.y + (Math.random() - 0.5) * 140, vx: 680, life: 0.7 };
+        audio.pigGrowl();
+        state.shake = 7;
+      } else if (r < 0.7) {
+        const backX = state.player.x - Math.cos(state.player.angle) * 52;
+        const backY = state.player.y - Math.sin(state.player.angle) * 52;
+        state.ghostBehind = { x: backX, y: backY, life: 0.9 };
+        audio.scare();
+        state.shake = 10;
+      } else {
+        audio.pigGrowl();
+        state.shake = 10;
+        const f = el('damage-flash');
+        f.style.background = 'rgba(220,38,38,0.35)';
+        setTimeout(() => { f.style.background = 'rgba(220,38,38,0)'; }, 220);
+      }
+    }
+
+    /* ---------- Coordinate Transforms ---------- */
+    function rotateCamera90(dir = 1) {
+      state.targetCamAngle += dir * (Math.PI / 2);
+      const deg = ((Math.round((state.targetCamAngle * 180) / Math.PI) % 360) + 360) % 360;
+      if (el('hud-angle')) el('hud-angle').textContent = `${deg}°`;
+      showToast(`Góc nhìn: ${deg}°`);
+    }
+
+    function screenToWorld(sx, sy) {
+      const cx = viewW * 0.5, cy = viewH * 0.5;
+      const dx = sx - cx, dy = sy - cy;
+      const cos = Math.cos(-state.camAngle), sin = Math.sin(-state.camAngle);
+      return { x: state.camX + cx + dx * cos - dy * sin, y: state.camY + cy + dx * sin + dy * cos };
+    }
+
+    function worldToScreen(wx, wy) {
+      const cx = viewW * 0.5, cy = viewH * 0.5;
+      const dx = wx - (state.camX + cx), dy = wy - (state.camY + cy);
+      const cos = Math.cos(state.camAngle), sin = Math.sin(state.camAngle);
+      return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+    }
+
+    /* ---------- Collisions & Raycast ---------- */
+    function resolveCircleWalls(entity) {
+      for (const w of walls) {
+        const closestX = Math.max(w.x, Math.min(entity.x, w.x + w.w));
+        const closestY = Math.max(w.y, Math.min(entity.y, w.y + w.h));
+        const dx = entity.x - closestX;
+        const dy = entity.y - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < entity.r * entity.r) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const overlap = entity.r - dist;
+          entity.x += (dx / dist) * overlap;
+          entity.y += (dy / dist) * overlap;
+        }
+      }
+      entity.x = Math.max(entity.r + 32, Math.min(WORLD_W - entity.r - 32, entity.x));
+      entity.y = Math.max(entity.r + 32, Math.min(WORLD_H - entity.r - 32, entity.y));
+    }
+
+    function raycastWallDistance(ox, oy, angle, maxDist) {
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const step = 12;
+      for (let d = step; d < maxDist; d += step) {
+        const px = ox + dx * d;
+        const py = oy + dy * d;
+        for (const w of walls) {
+          if (px >= w.x && px <= w.x + w.w && py >= w.y && py <= w.y + w.h) return d;
+        }
+      }
+      return maxDist;
+    }
+
+    /* ---------- Interact ---------- */
+    function handleInteract() {
+      const near = state.interactables.find(i => !i.collected && Math.hypot(state.player.x - i.x, state.player.y - i.y) <= i.r + 36);
+      if (!near) return;
+      if (near.type === 'bush') {
+        state.player.hidden = !state.player.hidden;
+        audio.step();
+        showToast(state.player.hidden ? 'Đã nép vào bụi chuối! Heo khó phát hiện hơn.' : 'Đã bước ra khỏi bụi chuối.');
+      } else if (near.type === 'npc') {
+        audio.pickup();
+        if (near.id === 'ong-nam') {
+          if (!state.diary.some(d => d.includes('Ông Năm'))) {
+            state.diary.push('Ông Năm (Bến đò): Mảnh thư ướt trôi gần bờ phía Bắc khu rừng dừa.');
+          }
+          updateHUD();
+          showToast('Ông Năm: "Đi lên phía Bắc giữa hàng dừa sẽ thấy Mảnh thư ướt!"');
+        } else if (near.id === 'thay-bay') {
+          if (!state.diary.some(d => d.includes('Thầy Cúng Bảy'))) {
+            state.diary.push('Thầy Cúng Bảy: Bùa hộ mệnh nằm ở phía Bắc rừng, Mảnh nhật ký cuối ở góc Đông Nam.');
+          }
+          if (state.lives < 3 && !near._healed) {
+            near._healed = true;
+            state.lives++;
+            showToast('Thầy Cúng Bảy tặng lá bùa hồi sức (+1 mạng) & chỉ đường tìm Bùa hộ mệnh!');
+          } else {
+            showToast('Thầy Cúng Bảy: "Cẩn thận bẫy sắt! Bùa hộ mệnh ở phía Bắc, Nhật ký ở góc Đông Nam."');
+          }
+          updateHUD();
+        } else if (near.id === 'ba-lao-den') {
+          if (!state.diary.some(d => d.includes('Bà Lão Gác Đền'))) {
+            state.diary.push('Bà Lão Gác Đền: Bức thư ở gian Bắc, Chìa khóa hầm ở gian Nam. Mã tế đàn cổ là 1-9-4-5.');
+          }
+          updateHUD();
+          showToast('Bà Lão Gác Đền: "Thư ở phía Bắc, Chìa khóa ở phía Nam. Nhớ kỹ số 1-9-4-5!"');
+        } else {
+          state.talkedBaSau = true;
+          if (!state.diary.some(d => d.includes('5-3-7'))) {
+            state.diary.push('Lời Bà Sáu: Cổng xóm khóa bằng 3 số — 5 móng heo, 3 nén hương, 7 giờ trăng mọc (5-3-7).');
+          }
+          updateHUD();
+          showToast('Bà Sáu: "Nhớ kỹ mật mã cổng xóm: 5 - 3 - 7!"');
+        }
+      } else if (near.type === 'ghost-npc') {
+        triggerJumpscare('Người đàn bà áo trắng: "Lấy bản đồ rồi rời khỏi đây ngay..."');
+        if (!state.diary.some(d => d.includes('Áo trắng'))) {
+          state.diary.push('Người đàn bà áo trắng: Con heo vốn là vật canh giữ bí mật của dòng họ.');
+        }
+        updateHUD();
+      } else if (near.type === 'mirror') {
+        triggerJumpscare('Có khuôn mặt sau lưng trong gương!');
+      } else if (near.type === 'diary') {
+        near.collected = true;
+        state.hasDiary = true;
+        if (near.id === 'forest-map') state.hasForestMap = true;
+        audio.pickup();
+        const clueText = near.id === 'stele-6'
+          ? 'Bia đá cổ: Năm lập tế đàn phong ấn trăng máu là 1 - 9 - 4 - 5.'
+          : `${near.label}: Dấu hiệu 5 - 3 - 7 dẫn lối qua cổng đêm trăng.`;
+        state.diary.push(clueText);
+        state.inventory.push(near.label);
+        updateHUD();
+        showToast(near.id === 'stele-6' ? 'Bia đá cổ: Mật mã Phong ấn cuối cùng là 1 - 9 - 4 - 5!' : (near.id === 'forest-map' ? 'Đã nhặt Bản đồ khu rừng! Minimap đã mở tầm quét toàn cảnh.' : `Đã nhặt: ${near.label}`));
+      } else if (near.type === 'key') {
+        near.collected = true;
+        state.hasKey = true;
+        audio.pickup();
+        state.inventory.push(near.label);
+        updateHUD();
+        showToast(near.id === 'bracelet' ? 'Đã nhặt Vòng tay cổ! Mở Túi đồ → DÙNG để kích hoạt ẩn thân.' : `Đã nhặt: ${near.label}`);
+      } else if (near.type === 'gate') {
+        if (currentMapIndex === 0) {
+          if (!state.gateUnlocked) {
+            state.mode = 'paused';
+            openModal('modal-puzzle');
+            return;
+          }
+          showChapterEnding(0, 1, 'Đã lưu tiến trình! Bắt đầu Chương 2: Rừng Dừa & Bờ Sông.');
+        } else if (currentMapIndex === 1) {
+          showChapterEnding(1, 2, 'Đã lưu tiến trình! Bắt đầu Chương 3: Nghĩa Địa Cổ & Miếu Thờ.');
+        } else if (currentMapIndex === 2) {
+          showChapterEnding(2, 3, 'Đã lưu tiến trình! Bắt đầu Chương 4: Khu Rừng Sau Làng.');
+        } else if (currentMapIndex === 3) {
+          const hasAmulet = state.inventory.some(x => x.includes('Bùa hộ mệnh'));
+          const hasLastDiary = state.inventory.some(x => x.includes('Mảnh nhật ký cuối'));
+          if (!hasAmulet || !hasLastDiary) {
+            audio.pigGrowl();
+            state.shake = 8;
+            showToast('Cổng bị phong ấn! Cần tìm đủ Bùa hộ mệnh & Mảnh nhật ký cuối.');
+            return;
+          }
+          showChapterEnding(3, 4, 'Đã lưu tiến trình! Bắt đầu Chương 5: Sự Thật Bị Chôn Giấu.');
+        } else if (currentMapIndex === 4) {
+          const hasLetter = state.inventory.some(x => x.includes('Bức thư tuyệt mệnh'));
+          const hasCryptKey = state.inventory.some(x => x.includes('Chìa khóa hầm'));
+          if (!hasLetter || !hasCryptKey) {
+            audio.pigGrowl();
+            state.shake = 8;
+            showToast('Cổng hầm bị khóa! Cần tìm đủ Bức thư tuyệt mệnh & Chìa khóa hầm.');
+            return;
+          }
+          showChapterEnding(4, 5, 'Đã lưu tiến trình! Bắt đầu Chương 6: Đêm Trăng Cuối Cùng.');
+        } else if (currentMapIndex === 5) {
+          startFinalPuzzle();
+        } else if (currentMapIndex === 6) {
+          audio.pickup();
+          state.mode = 'victory';
+          el('hud-top').classList.add('hidden');
+          el('hud-controls').classList.add('hidden');
+          minimapCanvas.classList.add('hidden');
+          el('screen-victory').classList.remove('hidden');
+          el('screen-victory').classList.add('flex');
+        }
+      }
+    }
+
+    /* ---------- Drawing Helpers ---------- */
+    function drawTopDownTuLoc(p, t) {
+      const moving = Math.hypot(keys.right - keys.left + joyX, keys.down - keys.up + joyY) > 0.1 || !!state.moveTarget;
+      const walkSwing = moving ? Math.sin(t * (keys.sprint ? 14 : 9)) * 4.5 : 0;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      if (p.hidden) ctx.globalAlpha = 0.45;
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath(); ctx.ellipse(0, 4, 20, 16, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Black pants / shoes alternating while walking
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.ellipse(-2 + walkSwing, -9, 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-2 - walkSwing, 9, 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Arms (brown sleeves + skin hands)
+      ctx.fillStyle = '#6d3f25';
+      ctx.beginPath(); ctx.ellipse(4 - walkSwing * 0.5, -14, 9, 4.8, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(8, 12, 10, 4.8, -0.15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e5b899';
+      ctx.beginPath(); ctx.arc(11 - walkSwing * 0.5, -12, 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(16, 11, 3.6, 0, Math.PI * 2); ctx.fill();
+
+      // Brown shirt torso + collar + shoulder seam
+      ctx.fillStyle = '#7c4a2d';
+      ctx.beginPath(); ctx.ellipse(0, 0, 14, 17, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#522f1b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#9a5f3b';
+      ctx.beginPath(); ctx.ellipse(3, 0, 7, 11, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Head + ears
+      ctx.fillStyle = '#e5b899';
+      ctx.beginPath(); ctx.arc(2, -9.5, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(2, 9.5, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(4, 0, 9.8, 0, Math.PI * 2); ctx.fill();
+
+      // Black hair with layered bangs
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(1.5, 0, 10.2, Math.PI * 0.42, Math.PI * 1.58); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(4.5, -3.5, 5.5, 4.2, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(4.5, 3.5, 5.5, 4.2, -0.3, 0, Math.PI * 2); ctx.fill();
+
+      // Metallic flashlight in right hand
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(14, 8.5, 11, 5);
+      ctx.fillStyle = state.flashlightOn ? '#fef08a' : '#64748b';
+      ctx.fillRect(24, 8, 2.5, 6);
+      if (state.flashlightOn) {
+        const tipGlow = ctx.createRadialGradient(26, 11, 1, 26, 11, 12);
+        tipGlow.addColorStop(0, 'rgba(254,240,138,0.85)');
+        tipGlow.addColorStop(1, 'rgba(254,240,138,0)');
+        ctx.fillStyle = tipGlow;
+        ctx.beginPath(); ctx.arc(26, 11, 12, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawBaSau(x, y, t) {
+      const sway = Math.sin(t * 2.2) * 2;
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Warm oil-lamp glow
+      const lampGlow = ctx.createRadialGradient(14, 4 + sway, 2, 14, 4 + sway, 52);
+      lampGlow.addColorStop(0, 'rgba(251,191,36,0.55)');
+      lampGlow.addColorStop(0.5, 'rgba(245,158,11,0.18)');
+      lampGlow.addColorStop(1, 'rgba(245,158,11,0)');
+      ctx.fillStyle = lampGlow;
+      ctx.beginPath(); ctx.arc(14, 4 + sway, 52, 0, Math.PI * 2); ctx.fill();
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath(); ctx.ellipse(0, 5, 17, 14, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Purple ao ba ba torso
+      ctx.fillStyle = '#7e22ce';
+      ctx.beginPath(); ctx.ellipse(-1, 0, 14, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#581c87';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Arm holding oil lamp
+      ctx.fillStyle = '#6b21a8';
+      ctx.beginPath(); ctx.ellipse(8, 6, 8, 4.2, 0.25, 0, Math.PI * 2); ctx.fill();
+
+      // Oil lamp (đèn dầu)
+      ctx.fillStyle = '#475569';
+      ctx.beginPath(); ctx.arc(14, 4 + sway, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath(); ctx.arc(14, 4 + sway, 3.2 + Math.sin(t * 9) * 0.6, 0, Math.PI * 2); ctx.fill();
+
+      // Head + silver hair bun
+      ctx.fillStyle = '#e5b899';
+      ctx.beginPath(); ctx.arc(2, 0, 8.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.arc(-0.5, 0, 9.2, Math.PI * 0.35, Math.PI * 1.65); ctx.fill();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath(); ctx.arc(-10, 0, 4.8, 0, Math.PI * 2); ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawTopDownHeoNamMong(pig) {
+      const stride = Math.sin(state.time * (pig.state === 'chase' ? 14 : 7)) * 4;
+      ctx.save();
+      ctx.translate(pig.x, pig.y);
+      ctx.rotate(pig.angle);
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.beginPath(); ctx.ellipse(0, 6, 34, 24, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Helper to draw a leg with 5 distinct claws
+      const drawFiveClawFoot = (fx, fy, dir) => {
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath(); ctx.ellipse(fx, fy, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#d1d5db';
+        for (let c = -2; c <= 2; c++) {
+          ctx.beginPath();
+          ctx.moveTo(fx + dir * 4, fy + c * 2.1 - 0.9);
+          ctx.lineTo(fx + dir * 10, fy + c * 2.5);
+          ctx.lineTo(fx + dir * 4, fy + c * 2.1 + 0.9);
+          ctx.closePath();
+          ctx.fill();
+        }
+      };
+
+      // 4 legs with 5 claws each
+      drawFiveClawFoot(14 + stride, -18, 1);
+      drawFiveClawFoot(14 - stride, 18, 1);
+      drawFiveClawFoot(-16 - stride, -17, -1);
+      drawFiveClawFoot(-16 + stride, 17, -1);
+
+      // Curled tail
+      ctx.strokeStyle = '#1f2937';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-28, 0);
+      ctx.quadraticCurveTo(-36, Math.sin(state.time * 8) * 6, -34, -6);
+      ctx.stroke();
+
+      // Huge black body
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath(); ctx.ellipse(-2, 0, 30, 21, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1f2937';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Dark dorsal bristle mane
+      ctx.fillStyle = '#18181b';
+      for (let m = -18; m <= 12; m += 6) {
+        ctx.beginPath(); ctx.ellipse(m, 0, 5, 4, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Pointed ears
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath(); ctx.moveTo(11, -13); ctx.lineTo(2, -22); ctx.lineTo(19, -18); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(11, 13); ctx.lineTo(2, 22); ctx.lineTo(19, 18); ctx.closePath(); ctx.fill();
+
+      // Snout + nostrils
+      ctx.fillStyle = '#27272a';
+      ctx.beginPath(); ctx.ellipse(27, 0, 9.5, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath(); ctx.ellipse(32, -3.5, 2, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(32, 3.5, 2, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Curved white tusks
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath(); ctx.moveTo(22, -9); ctx.quadraticCurveTo(32, -16, 29, -19); ctx.lineTo(19, -11); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(22, 9); ctx.quadraticCurveTo(32, 16, 29, 19); ctx.lineTo(19, 11); ctx.closePath(); ctx.fill();
+
+      // Glowing red eyes
+      const eyeGlow = ctx.createRadialGradient(19, 0, 1, 19, 0, 16);
+      eyeGlow.addColorStop(0, 'rgba(239,68,68,0.55)');
+      eyeGlow.addColorStop(1, 'rgba(239,68,68,0)');
+      ctx.fillStyle = eyeGlow;
+      ctx.beginPath(); ctx.arc(19, 0, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(19, -7.5, 3.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(19, 7.5, 3.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fecaca';
+      ctx.beginPath(); ctx.arc(20, -7.5, 1.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(20, 7.5, 1.3, 0, Math.PI * 2); ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawGhostWoman(x, y, alpha = 0.85) {
+      const floatY = Math.sin(state.time * 3) * 3;
+      ctx.save();
+      ctx.translate(x, y + floatY);
+      ctx.globalAlpha = alpha;
+
+      // Eerie cold aura
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 42);
+      glow.addColorStop(0, 'rgba(226,232,240,0.55)');
+      glow.addColorStop(0.55, 'rgba(148,163,184,0.2)');
+      glow.addColorStop(1, 'rgba(226,232,240,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(0, 0, 42, 0, Math.PI * 2); ctx.fill();
+
+      // Pale thin arms reaching slightly forward
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-11, 2); ctx.lineTo(-19, 13); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(11, 2); ctx.lineTo(19, 13); ctx.stroke();
+
+      // Flowing tattered white dress
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.moveTo(-12, -4);
+      ctx.lineTo(12, -4);
+      ctx.lineTo(17, 22);
+      ctx.lineTo(8, 17);
+      ctx.lineTo(2, 25);
+      ctx.lineTo(-5, 18);
+      ctx.lineTo(-16, 23);
+      ctx.closePath();
+      ctx.fill();
+
+      // Long messy black hair
+      ctx.fillStyle = '#020617';
+      ctx.beginPath(); ctx.ellipse(0, -10, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-12, -10); ctx.lineTo(-16, 14); ctx.lineTo(-7, 10); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(12, -10); ctx.lineTo(16, 14); ctx.lineTo(7, 10); ctx.closePath(); ctx.fill();
+
+      // Pale face peeking out + red eyes & blood tears
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.ellipse(0, -8, 7.5, 9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(-3.2, -9, 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(3.2, -9, 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(-3.2, -7); ctx.lineTo(-3.5, -2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(3.2, -7); ctx.lineTo(3.5, -2); ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawTopDownHeoNamMong(pig) {
+      ctx.save();
+      ctx.translate(pig.x, pig.y);
+      ctx.rotate(pig.angle);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath(); ctx.ellipse(0, 6, 30, 22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.ellipse(0, 0, 28, 20, 0, 0, Math.PI * 2); ctx.fill();
+      // Mõm
+      ctx.fillStyle = '#374151';
+      ctx.beginPath(); ctx.ellipse(24, 0, 9, 10, 0, 0, Math.PI * 2); ctx.fill();
+      // 5 móng trước
+      ctx.fillStyle = '#9ca3af';
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillRect(14, -18 + i * 2, 7, 2);
+        ctx.fillRect(14, 16 + i * 2, 7, 2);
+      }
+      // Mắt đỏ
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(17, -7, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(17, 7, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawGhostWoman(x, y, alpha = 0.85) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = alpha;
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+      glow.addColorStop(0, 'rgba(226,232,240,0.55)');
+      glow.addColorStop(1, 'rgba(226,232,240,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.ellipse(0, 4, 13, 18, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath(); ctx.arc(0, -8, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(-4, -8, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(4, -8, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawMinimap() {
+      if (!minimapVisible || state.mode !== 'playing') return;
+      const mw = minimapCanvas.width, mh = minimapCanvas.height;
+      const sx = mw / WORLD_W, sy = mh / WORLD_H;
+      minimapCtx.clearRect(0, 0, mw, mh);
+      minimapCtx.fillStyle = 'rgba(15,23,42,0.88)';
+      minimapCtx.fillRect(0, 0, mw, mh);
+      minimapCtx.fillStyle = 'rgba(148,163,184,0.6)';
+      for (const w of walls) {
+        minimapCtx.fillRect(w.x * sx, w.y * sy, w.w * sx, w.h * sy);
+      }
+      // Chỉ hiện chấm đỏ Heo Năm Móng khi heo ở gần (< 320px), trừ khi đã nhặt Bản đồ khu rừng
+      if (state.hasForestMap || Math.hypot(state.player.x - state.pig.x, state.player.y - state.pig.y) < 320) {
+        minimapCtx.fillStyle = '#ef4444';
+        minimapCtx.beginPath();
+        minimapCtx.arc(state.pig.x * sx, state.pig.y * sy, 3.8, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
+      minimapCtx.fillStyle = '#facc15';
+      minimapCtx.beginPath();
+      minimapCtx.arc(state.player.x * sx, state.player.y * sy, 3.5, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    /* ---------- Update Loop ---------- */
+    let lastTime = 0;
+    function update(dt) {
+      state.time += dt;
+      if (state.scareCooldown > 0) state.scareCooldown -= dt;
+      if (state.braceletBoostTimer > 0) state.braceletBoostTimer = Math.max(0, state.braceletBoostTimer - dt);
+      if (state.dashTimer > 0) state.dashTimer = Math.max(0, state.dashTimer - dt);
+      if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
+      const dashBtn = el('btn-dash');
+      const dashLbl = el('dash-label');
+      if (dashBtn && dashLbl) {
+        if (state.dashCooldown > 0) {
+          dashLbl.textContent = `${Math.ceil(state.dashCooldown)}s`;
+          dashBtn.style.opacity = '0.55';
+        } else {
+          dashLbl.textContent = 'VỌT';
+          dashBtn.style.opacity = '1';
+        }
+      }
+      if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+      state.camAngle += (state.targetCamAngle - state.camAngle) * Math.min(1, dt * 8);
+
+      if (state.mode !== 'playing') return;
+
+      // Random Jump Scare
+      state.randomScareTimer -= dt;
+      if (state.randomScareTimer <= 0) {
+        state.randomScareTimer = 14 + Math.random() * 14;
+        triggerRandomJumpscare();
+      }
+      if (state.shadowDash) {
+        state.shadowDash.x += state.shadowDash.vx * dt;
+        state.shadowDash.life -= dt;
+        if (state.shadowDash.life <= 0) state.shadowDash = null;
+      }
+      if (state.ghostBehind) {
+        state.ghostBehind.life -= dt;
+        if (state.ghostBehind.life <= 0) state.ghostBehind = null;
+      }
+
+      // Movement vector (transformed by camera angle)
+      let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joyX;
+      let iy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joyY;
+      const mag = Math.hypot(ix, iy);
+      let vx = 0, vy = 0;
+      const speed = state.dashTimer > 0 ? 330 : (keys.sprint ? 230 : 145);
+
+      if (mag > 0.08) {
+        state.moveTarget = null;
+        ix /= mag; iy /= mag;
+        const cos = Math.cos(-state.camAngle), sin = Math.sin(-state.camAngle);
+        vx = (ix * cos - iy * sin) * speed;
+        vy = (ix * sin + iy * cos) * speed;
+        state.player.angle = Math.atan2(vy, vx);
+        state.player.hidden = false;
+      } else if (state.moveTarget) {
+        const dx = state.moveTarget.x - state.player.x;
+        const dy = state.moveTarget.y - state.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          vx = (dx / d) * speed;
+          vy = (dy / d) * speed;
+          state.player.angle = Math.atan2(vy, vx);
+        } else {
+          const autoInt = state.moveTarget.autoInteract;
+          state.moveTarget = null;
+          if (autoInt) handleInteract();
+        }
+      }
+
+      state.player.x += vx * dt;
+      state.player.y += vy * dt;
+      resolveCircleWalls(state.player);
+
+      if (Math.hypot(vx, vy) > 20) {
+        state.stepTimer -= dt;
+        if (state.stepTimer <= 0) {
+          state.stepTimer = keys.sprint ? 0.25 : 0.38;
+          audio.step();
+        }
+      }
+
+      // Smooth camera follow
+      state.camX += (state.player.x - viewW * 0.5 - state.camX) * Math.min(1, dt * 6);
+      state.camY += (state.player.y - viewH * 0.5 - state.camY) * Math.min(1, dt * 6);
+
+      // Heo Nam Mong AI (Patrol + Chase + Unstuck)
+      const pig = state.pig;
+      const distToPlayer = Math.hypot(state.player.x - pig.x, state.player.y - pig.y);
+      const mapBonus = currentMapIndex === 4 ? 110 : (currentMapIndex === 3 ? 80 : 0);
+      const baseDetect = (state.player.hidden ? 95 : (keys.sprint ? 360 : 240)) + mapBonus;
+      const detectRange = state.braceletBoostTimer > 0 ? baseDetect * 0.45 : baseDetect;
+      if (distToPlayer < detectRange) {
+        pig.state = 'chase';
+        tx = state.player.x; ty = state.player.y;
+        pigSpeed = currentMapIndex === 4 ? 176 : (currentMapIndex === 3 ? 162 : 132);
+      } else {
+        pig.state = 'patrol';
+        const wp = state.waypoints[pig.wpIndex % state.waypoints.length];
+        tx = wp.x; ty = wp.y;
+        pigSpeed = currentMapIndex === 4 ? 128 : (currentMapIndex === 3 ? 118 : 95);
+        if (Math.hypot(tx - pig.x, ty - pig.y) < 36) pig.wpIndex = (pig.wpIndex + 1) % state.waypoints.length;
+      }
+
+      const pdx = tx - pig.x, pdy = ty - pig.y;
+      const pd = Math.hypot(pdx, pdy) || 1;
+      pig.angle = Math.atan2(pdy, pdx);
+      pig.x += (pdx / pd) * pigSpeed * dt;
+      pig.y += (pdy / pd) * pigSpeed * dt;
+      resolveCircleWalls(pig);
+
+      // Unstuck logic
+      if (Math.hypot(pig.x - pig.lastX, pig.y - pig.lastY) < 12 * dt) {
+        pig.stuckTimer += dt;
+        if (pig.stuckTimer > 0.7) {
+          pig.wpIndex = (pig.wpIndex + 1) % state.waypoints.length;
+          pig.stuckTimer = 0;
+        }
+      } else {
+        pig.stuckTimer = 0;
+      }
+      pig.lastX = pig.x; pig.lastY = pig.y;
+
+      // Bear trap collision (Chương 4)
+      for (const item of state.interactables) {
+        if (item.type === 'trap' && !item.collected) {
+          if (Math.hypot(state.player.x - item.x, state.player.y - item.y) < item.r + state.player.r - 6) {
+            item.collected = true;
+            state.lives--;
+            audio.scare();
+            state.shake = 18;
+            const f = el('damage-flash');
+            f.style.background = 'rgba(220,38,38,0.65)';
+            setTimeout(() => { f.style.background = 'rgba(220,38,38,0)'; }, 300);
+            updateHUD();
+            if (state.lives <= 0) {
+              state.mode = 'gameover';
+              el('hud-top').classList.add('hidden');
+              el('hud-controls').classList.add('hidden');
+              minimapCanvas.classList.add('hidden');
+              el('screen-gameover').classList.remove('hidden');
+              el('screen-gameover').classList.add('flex');
+              return;
+            }
+            showToast(`PHẬP! Bạn dẫm trúng bẫy sắt! Còn ${state.lives} mạng.`);
+          }
+        }
+      }
+
+      // Catch player
+      if (distToPlayer < pig.r + state.player.r + 4) {
+        state.lives--;
+        audio.pigGrowl();
+        state.shake = 20;
+        const f = el('damage-flash');
+        f.style.background = 'rgba(220,38,38,0.65)';
+        setTimeout(() => { f.style.background = 'rgba(220,38,38,0)'; }, 300);
+        updateHUD();
+        if (state.lives <= 0) {
+          state.mode = 'gameover';
+          el('hud-top').classList.add('hidden');
+          el('hud-controls').classList.add('hidden');
+          minimapCanvas.classList.add('hidden');
+          el('screen-gameover').classList.remove('hidden');
+          el('screen-gameover').classList.add('flex');
+        } else {
+          const m = maps[currentMapIndex];
+          state.player.x = m.playerStart.x;
+          state.player.y = m.playerStart.y;
+          state.pig.x = m.pigStart.x;
+          state.pig.y = m.pigStart.y;
+          showToast(`Bị Heo Năm Móng tấn công! Còn ${state.lives} mạng.`);
+        }
+      }
+    }
+
+    function renderScene() {
+      const t = state.time;
+      const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+      const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+      const cx = viewW * 0.5, cy = viewH * 0.5;
+
+      ctx.save();
+      ctx.fillStyle = '#0c1219';
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.translate(cx + shakeX, cy + shakeY);
+      ctx.rotate(state.camAngle);
+      ctx.translate(-cx - state.camX, -cy - state.camY);
+
+      // Ground
+      ctx.fillStyle = currentMapIndex === 3 ? '#0d1a14' : (currentMapIndex === 2 ? '#141a24' : (currentMapIndex === 1 ? '#112219' : '#1b201c'));
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Nền gỗ bên trong nhà Bà Sáu (Chương 1)
+      if (currentMapIndex === 0) {
+        ctx.fillStyle = '#3b2416';
+        ctx.fillRect(184, 654, 242, 192);
+        ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+        ctx.lineWidth = 1.5;
+        for (let py = 678; py < 846; py += 24) {
+          ctx.beginPath(); ctx.moveTo(184, py); ctx.lineTo(426, py); ctx.stroke();
+        }
+        // Ngưỡng cửa gỗ phía trên
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(255, 634, 70, 16);
+        // Nhãn nhà Bà Sáu
+        ctx.fillStyle = 'rgba(253,230,138,0.65)';
+        ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Nhà Bà Sáu', 305, 822);
+      }
+
+      // Walls
+      ctx.fillStyle = '#334155';
+      for (const w of walls) {
+        ctx.fillRect(w.x, w.y, w.w, w.h);
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.strokeRect(w.x, w.y, w.w, w.h);
+      }
+
+      // Interactables (nâng cấp đồ họa chi tiết)
+      for (const i of state.interactables) {
+        if (i.collected) continue;
+        const bob = Math.sin(t * 3.2 + i.x * 0.05) * 2.5;
+
+        if (i.type === 'bush') {
+          ctx.save();
+          ctx.translate(i.x, i.y);
+          ctx.fillStyle = 'rgba(0,0,0,0.42)';
+          ctx.beginPath(); ctx.ellipse(0, 6, i.r * 0.78, i.r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+          for (let l = 0; l < 6; l++) {
+            const ang = (l / 6) * Math.PI * 2 + Math.sin(t * 1.4 + l) * 0.04;
+            ctx.save();
+            ctx.rotate(ang);
+            ctx.fillStyle = l % 2 === 0 ? '#15803d' : '#166534';
+            ctx.beginPath();
+            ctx.ellipse(i.r * 0.34, 0, i.r * 0.48, i.r * 0.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#14532d';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(i.r * 0.72, 0); ctx.stroke();
+            ctx.restore();
+          }
+          ctx.fillStyle = '#052e16';
+          ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        } else if (i.type === 'npc') {
+          drawBaSau(i.x, i.y, t);
+        } else if (i.type === 'ghost-npc') {
+          drawGhostWoman(i.x, i.y, 0.9);
+        } else if (i.type === 'gate') {
+          const unlocked = state.gateUnlocked || currentMapIndex > 0;
+          ctx.save();
+          ctx.translate(i.x, i.y);
+          const gateGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, 44);
+          gateGlow.addColorStop(0, unlocked ? 'rgba(16,185,129,0.45)' : 'rgba(245,158,11,0.38)');
+          gateGlow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = gateGlow;
+          ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
+          // Khung cổng gỗ
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(-22, -28, 44, 56);
+          ctx.fillStyle = unlocked ? '#065f46' : '#78350f';
+          ctx.fillRect(-16, -22, 14, 44);
+          ctx.fillRect(2, -22, 14, 44);
+          // Song sắt / Ổ khóa
+          ctx.strokeStyle = unlocked ? '#34d399' : '#fbbf24';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-18, -24, 36, 48);
+          if (!unlocked) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(-5, -3, 10, 9);
+            ctx.beginPath(); ctx.arc(0, -4, 4, Math.PI, 0); ctx.stroke();
+          }
+          ctx.restore();
+        } else if (i.type === 'mirror') {
+          ctx.save();
+          ctx.translate(i.x, i.y);
+          const mGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
+          mGlow.addColorStop(0, 'rgba(186,230,253,0.35)');
+          mGlow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = mGlow;
+          ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.fill();
+          // Khung gương gỗ oval
+          ctx.fillStyle = '#57534e';
+          ctx.beginPath(); ctx.ellipse(0, 0, 15, 20, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#94a3b8';
+          ctx.beginPath(); ctx.ellipse(0, 0, 11, 16, 0, 0, Math.PI * 2); ctx.fill();
+          // Vết nứt gương
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(-6, -9); ctx.lineTo(2, 0); ctx.lineTo(7, 8); ctx.moveTo(2, 0); ctx.lineTo(-5, 6); ctx.stroke();
+          ctx.restore();
+        } else if (i.type === 'key') {
+          ctx.save();
+          ctx.translate(i.x, i.y + bob);
+          const kGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+          kGlow.addColorStop(0, i.id === 'bracelet' ? 'rgba(45,212,191,0.55)' : 'rgba(250,204,21,0.55)');
+          kGlow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = kGlow;
+          ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
+          if (i.id === 'bracelet') {
+            // Vòng tay cổ ngọc bích
+            ctx.strokeStyle = '#2dd4bf';
+            ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(0, 0, 11, -0.4, 0.4); ctx.stroke();
+          } else {
+            // Chìa khóa cổng cổ
+            ctx.rotate(-0.45);
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#a16207';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(-7, 0, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#1b201c';
+            ctx.beginPath(); ctx.arc(-7, 0, 2.8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(-1, -2.5, 16, 5);
+            ctx.fillRect(9, 2.5, 2.5, 5);
+            ctx.fillRect(13, 2.5, 2.5, 4);
+          }
+          ctx.restore();
+        } else if (i.type === 'diary') {
+          ctx.save();
+          ctx.translate(i.x, i.y + bob);
+          const dGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+          dGlow.addColorStop(0, 'rgba(56,189,248,0.45)');
+          dGlow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = dGlow;
+          ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+          if (i.id === 'forest-map') {
+            // Bản đồ khu rừng cuộn giấy cổ
+            ctx.fillStyle = '#fde68a';
+            ctx.fillRect(-12, -9, 24, 18);
+            ctx.strokeStyle = '#92400e';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(-12, -9, 24, 18);
+            ctx.strokeStyle = '#dc2626';
+            ctx.beginPath(); ctx.moveTo(-6, 4); ctx.lineTo(0, -2); ctx.lineTo(6, -5); ctx.stroke();
+          } else {
+            // Nhật ký cũ bìa da
+            ctx.fillStyle = '#7c2d12';
+            ctx.fillRect(-11, -13, 22, 26);
+            ctx.fillStyle = '#fef3c7';
+            ctx.fillRect(7, -11, 3, 22);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(-7, -8, 10, 3);
+            ctx.strokeStyle = '#431407';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(-11, -13, 22, 26);
+          }
+          ctx.restore();
+        } else if (i.type === 'trap') {
+          ctx.save();
+          ctx.translate(i.x, i.y);
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath(); ctx.ellipse(0, 3, 20, 14, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#7f1d1d';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#94a3b8';
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+            ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+            ctx.lineTo(Math.cos(a + 0.25) * 14, Math.sin(a + 0.25) * 14);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (state.moveTarget) {
+        ctx.strokeStyle = 'rgba(251,191,36,0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(state.moveTarget.x, state.moveTarget.y, 12 + Math.sin(t * 8) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (state.ghostBehind) drawGhostWoman(state.ghostBehind.x, state.ghostBehind.y, 0.85);
+      if (state.shadowDash) {
+        ctx.fillStyle = 'rgba(0,0,0,0.9)';
+        ctx.beginPath(); ctx.ellipse(state.shadowDash.x, state.shadowDash.y, 26, 12, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      drawTopDownHeoNamMong(state.pig);
+      drawTopDownTuLoc(state.player, t);
+      ctx.restore();
+
+      // Darkness & Raycast Flashlight
+      lightCtx.globalCompositeOperation = 'source-over';
+      lightCtx.clearRect(0, 0, viewW, viewH);
+      lightCtx.fillStyle = currentMapIndex === 4 ? 'rgba(2, 4, 9, 0.90)' : 'rgba(3, 6, 12, 0.84)';
+      lightCtx.fillRect(0, 0, viewW, viewH);
+      const pScreen = worldToScreen(state.player.x, state.player.y);
+      lightCtx.globalCompositeOperation = 'destination-out';
+      const auraRadius = currentMapIndex === 4 ? (state.player.hidden ? 78 : 112) : (state.player.hidden ? 95 : 135);
+      const aura = lightCtx.createRadialGradient(pScreen.x, pScreen.y, 10, pScreen.x, pScreen.y, auraRadius);
+      aura.addColorStop(0, 'rgba(0,0,0,0.92)');
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      lightCtx.fillStyle = aura;
+      lightCtx.beginPath(); lightCtx.arc(pScreen.x, pScreen.y, auraRadius, 0, Math.PI * 2); lightCtx.fill();
+
+      if (state.flashlightOn) {
+        const halfSpread = currentMapIndex === 4 ? 0.36 : 0.44, rays = 36, maxRange = currentMapIndex === 4 ? 295 : 360;
+        lightCtx.beginPath(); lightCtx.moveTo(pScreen.x, pScreen.y);
+        for (let i = 0; i <= rays; i++) {
+          const a = state.player.angle - halfSpread + (i / rays) * (halfSpread * 2);
+          const dist = raycastWallDistance(state.player.x, state.player.y, a, maxRange);
+          const pt = worldToScreen(state.player.x + Math.cos(a) * dist, state.player.y + Math.sin(a) * dist);
+          lightCtx.lineTo(pt.x, pt.y);
+        }
+        lightCtx.closePath();
+        const coneGrad = lightCtx.createRadialGradient(pScreen.x, pScreen.y, 12, pScreen.x, pScreen.y, maxRange);
+        coneGrad.addColorStop(0, 'rgba(0,0,0,1)');
+        coneGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        lightCtx.fillStyle = coneGrad;
+        lightCtx.fill();
+      }
+      ctx.drawImage(lightCanvas, 0, 0);
+
+      // Context label
+      const near = state.interactables.find(i => !i.collected && Math.hypot(state.player.x - i.x, state.player.y - i.y) <= i.r + 36);
+      if (near && state.mode === 'playing') {
+        const s = worldToScreen(near.x, near.y - 26);
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.fillRect(s.x - 75, s.y - 14, 150, 24);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(near.label, s.x, s.y + 2);
+      }
+
+      drawMinimap();
+    }
+
+    function gameLoop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      renderScene();
+      requestAnimationFrame(gameLoop);
+    }
+
+    /* ---------- Event Bindings ---------- */
+    function startNewGame(skipIntro = false) {
+      audio.init();
+      stopFinalPuzzleTimer();
+      closeModals();
+      state.lives = 3;
+      state.shake = 0;
+      state.camAngle = 0;
+      state.targetCamAngle = 0;
+      state.moveTarget = null;
+      state.flashlightOn = true;
+      state.battery = 100;
+      state.scareCooldown = 0;
+      state.randomScareTimer = 15;
+      state.shadowDash = null;
+      state.ghostBehind = null;
+      state.doorSlamDone = false;
+      state.bushScareDone = false;
+      state.hasKey = false;
+      state.hasDiary = false;
+      state.talkedBaSau = false;
+      state.gateUnlocked = false;
+      state.braceletBoostTimer = 0;
+      state.hasForestMap = false;
+      state.dashTimer = 0;
+      state.dashCooldown = 0;
+      state.puzzleDigits = [0, 0, 0];
+      state.finalPuzzleDigits = [0, 0, 0, 0];
+      state.maxUnlockedChapter = 0;
+      state.inventory = [];
+      state.diary = [];
+      loadMap(0);
+      updateHUD();
+      el('screen-menu').classList.add('hidden');
+      el('screen-gameover').classList.add('hidden');
+      el('screen-gameover').classList.remove('flex');
+      el('screen-victory').classList.add('hidden');
+      el('screen-victory').classList.remove('flex');
+      el('screen-chapter-end').classList.add('hidden');
+      el('screen-chapter-end').classList.remove('flex');
+      if (skipIntro) {
+        beginPlayingUI();
+      } else {
+        state.mode = 'paused';
+        activeIntroLines = introLines;
+        onIntroComplete = null;
+        const titleEl = el('screen-intro')?.querySelector('.uppercase');
+        if (titleEl) titleEl.textContent = 'Lời dẫn truyện';
+        el('screen-intro').classList.remove('hidden');
+        el('screen-intro').classList.add('flex');
+        el('hud-top').classList.add('hidden');
+        el('hud-controls').classList.add('hidden');
+        minimapCanvas.classList.add('hidden');
+        showIntroLine(0);
+      }
+    }
+
+    el('btn-start').addEventListener('click', () => startNewGame(false));
+    el('btn-continue').addEventListener('click', () => {
+      audio.init();
+      try {
+        const data = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+        state.lives = data.lives || 3;
+        state.maxUnlockedChapter = Math.max(data.maxUnlockedChapter || 0, data.mapIndex || 0);
+        state.inventory = data.inventory || [];
+        state.diary = data.diary || [];
+        state.gateUnlocked = !!data.gateUnlocked;
+        loadMap(data.mapIndex || 0);
+        updateHUD();
+        el('screen-menu').classList.add('hidden');
+        beginPlayingUI();
+      } catch (e) { startNewGame(true); }
+    });
+    el('btn-open-settings').addEventListener('click', () => openModal('modal-settings'));
+    el('btn-intro-next').addEventListener('click', () => {
+      if (introStep < activeIntroLines.length - 1) {
+        showIntroLine(introStep + 1);
+      } else if (onIntroComplete) {
+        const cb = onIntroComplete;
+        onIntroComplete = null;
+        cb();
+      } else {
+        beginPlayingUI();
+      }
+    });
+    el('btn-intro-skip').addEventListener('click', () => {
+      if (onIntroComplete) {
+        const cb = onIntroComplete;
+        onIntroComplete = null;
+        cb();
+      } else {
+        beginPlayingUI();
+      }
+    });
+    el('btn-chapter-end-next').addEventListener('click', () => {
+      audio.init();
+      if (onChapterEndNext) {
+        const cb = onChapterEndNext;
+        onChapterEndNext = null;
+        cb();
+      }
+    });
+    el('btn-retry').addEventListener('click', () => startNewGame(true));
+    el('btn-play-again').addEventListener('click', () => startNewGame(true));
+    el('btn-pause').addEventListener('click', () => { state.mode = 'paused'; openModal('modal-pause'); });
+    el('btn-resume').addEventListener('click', () => { closeModals(); state.mode = 'playing'; });
+    el('btn-restart-pause').addEventListener('click', () => { closeModals(); startNewGame(true); });
+    el('btn-back-menu').addEventListener('click', () => {
+      closeModals();
+      state.mode = 'menu';
+      el('hud-top').classList.add('hidden');
+      el('hud-controls').classList.add('hidden');
+      minimapCanvas.classList.add('hidden');
+      el('screen-menu').classList.remove('hidden');
+      updateContinueBtn();
+    });
+    el('btn-inventory').addEventListener('click', () => { updateHUD(); state.mode = 'paused'; openModal('modal-inventory'); });
+    el('btn-diary').addEventListener('click', () => { updateHUD(); state.mode = 'paused'; openModal('modal-diary'); });
+    el('btn-rotate-90').addEventListener('click', () => { audio.init(); rotateCamera90(1); });
+    el('btn-next-chapter').addEventListener('click', () => {
+      audio.init();
+      const maxCh = state.maxUnlockedChapter || 0;
+      if (maxCh <= 0) {
+        showToast('Hãy hoàn thành Chương 1 để mở khóa chuyển chương!');
+        return;
+      }
+      const nextIdx = (currentMapIndex + 1) % (maxCh + 1);
+      loadMap(nextIdx);
+      updateHUD();
+      showToast(`Đã chuyển đến ${maps[nextIdx].name}`);
+    });
+    el('btn-minimap').addEventListener('click', () => {
+      minimapVisible = !minimapVisible;
+      minimapCanvas.classList.toggle('hidden', !minimapVisible);
+    });
+    el('btn-flashlight').addEventListener('click', () => { state.flashlightOn = !state.flashlightOn; });
+    el('btn-interact').addEventListener('click', () => { audio.init(); handleInteract(); });
+    function triggerDash() {
+      if (state.mode !== 'playing' || state.dashCooldown > 0) return;
+      audio.init();
+      state.dashTimer = 1.8;
+      state.dashCooldown = 4.5;
+      state.player.hidden = false;
+      audio.tone(240, 0.14, 'triangle', 0.22);
+      audio.tone(420, 0.18, 'sine', 0.16);
+      showToast('⚡ Bứt tốc thoát thân!');
+    }
+    el('btn-dash').addEventListener('click', triggerDash);
+    el('btn-sprint').addEventListener('touchstart', () => keys.sprint = true, { passive: true });
+    el('btn-sprint').addEventListener('touchend', () => keys.sprint = false);
+    el('btn-sprint').addEventListener('mousedown', () => keys.sprint = true);
+    window.addEventListener('mouseup', () => keys.sprint = false);
+    el('vol-slider').addEventListener('input', (e) => {
+      audio.setVolume(e.target.value / 100);
+      el('vol-label').textContent = `${e.target.value}%`;
+    });
+
+    // Click to move
+    canvas.addEventListener('pointerdown', (e) => {
+      if (state.mode !== 'playing') return;
+      audio.init();
+      const rect = canvas.getBoundingClientRect();
+      const wpos = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      const clickedItem = state.interactables.find(i => !i.collected && Math.hypot(wpos.x - i.x, wpos.y - i.y) <= Math.max(46, i.r * 0.9));
+      if (clickedItem && Math.hypot(state.player.x - clickedItem.x, state.player.y - clickedItem.y) <= clickedItem.r + 36) {
+        state.player.angle = Math.atan2(clickedItem.y - state.player.y, clickedItem.x - state.player.x);
+        handleInteract();
+        return;
+      }
+      state.moveTarget = {
+        x: Math.max(60, Math.min(WORLD_W - 60, wpos.x)),
+        y: Math.max(60, Math.min(WORLD_H - 60, wpos.y)),
+        autoInteract: !!clickedItem
+      };
+    });
+
+    // Joystick
+    const joyBase = el('joy-base');
+    const joyKnob = el('joy-knob');
+    let joyActive = false;
+    function updateJoy(cx, cy) {
+      const rect = joyBase.getBoundingClientRect();
+      const dx = cx - (rect.left + rect.width / 2);
+      const dy = cy - (rect.top + rect.height / 2);
+      const maxR = rect.width * 0.36;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, maxR);
+      const ang = Math.atan2(dy, dx);
+      joyX = dist > 4 ? (Math.cos(ang) * clamped) / maxR : 0;
+      joyY = dist > 4 ? (Math.sin(ang) * clamped) / maxR : 0;
+      joyKnob.style.transform = `translate(calc(-50% + ${Math.cos(ang) * clamped}px), calc(-50% + ${Math.sin(ang) * clamped}px))`;
+    }
+    joyBase.addEventListener('pointerdown', (e) => { joyActive = true; updateJoy(e.clientX, e.clientY); });
+    window.addEventListener('pointermove', (e) => { if (joyActive) updateJoy(e.clientX, e.clientY); });
+    window.addEventListener('pointerup', () => { joyActive = false; joyX = 0; joyY = 0; joyKnob.style.transform = 'translate(-50%, -50%)'; });
+
+    // Keyboard
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = true;
+      if (e.code === 'KeyE' && state.mode === 'playing') handleInteract();
+      if (e.code === 'Space' && state.mode === 'playing') { e.preventDefault(); triggerDash(); }
+      if (e.code === 'KeyF' && state.mode === 'playing') state.flashlightOn = !state.flashlightOn;
+      if (e.code === 'KeyR' && state.mode === 'playing') rotateCamera90(1);
+      if (e.code === 'KeyQ' && state.mode === 'playing') rotateCamera90(-1);
+      if (e.code === 'KeyM' && state.mode === 'playing') {
+        minimapVisible = !minimapVisible;
+        minimapCanvas.classList.toggle('hidden', !minimapVisible);
+      }
+      if (e.code === 'Escape' && state.mode === 'playing') { state.mode = 'paused'; openModal('modal-pause'); }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = false;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
+    });
+
+    updateContinueBtn();
+    loadMap(0);
+    window.onload = () => requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
